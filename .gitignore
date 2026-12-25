@@ -1,0 +1,27 @@
+# macOS
+.DS_Store
+
+# Swift
+.build/
+.swiftpm/
+
+# Build artifacts
+build/
+DerivedData/
+*.app
+*.dSYM
+*.zip
+
+# Xcode user settings
+xcuserdata/
+*.xcuserstate
+
+# Personal videos
+/Videos/
+
+# Credentials
+.env
+.env.*
+*.pem
+*.p12
+*.mobileprovision

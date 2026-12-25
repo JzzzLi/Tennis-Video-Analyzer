@@ -1,0 +1,89 @@
+{
+  "id": "6F1B2C3D-0000-4000-8000-000000000103",
+  "title": "Serve and rally",
+  "player": "Novak Djokovic",
+  "date": "2012-09-06",
+  "video": "video.mp4",
+  "heightCm": 188,
+  "hand": "right",
+  "view": "side",
+  "strokes": [
+    {
+      "time": 0.876,
+      "type": "serve"
+    },
+    {
+      "time": 3.182,
+      "type": "backhand"
+    },
+    {
+      "time": 5.62,
+      "type": "forehand"
+    },
+    {
+      "time": 8.125,
+      "type": "forehand"
+    }
+  ],
+  "court": {
+    "fitted": {
+      "position": {
+        "x": 14.974521472877983,
+        "y": 1.419030159367937,
+        "z": 0.38540904687494915
+      },
+      "yaw": -1.5220027402642984,
+      "pitch": 0.0157471624928008,
+      "roll": 0.006915010991886082,
+      "focal": 2823.8303610520443,
+      "width": 1280,
+      "height": 720,
+      "bend": 0
+    },
+    "imagePoints": [
+      [
+        449.98669391278304,
+        512.9016847274553
+      ],
+      [
+        390.0441833175329,
+        740.2048176325104
+      ],
+      [
+        3563.858165598751,
+        480.84702788221944
+      ],
+      [
+        6721.162864574749,
+        650.3220565897492
+      ]
+    ],
+    "places": [
+      [
+        -5.49,
+        0
+      ],
+      [
+        5.49,
+        0
+      ],
+      [
+        -5.49,
+        23.77
+      ],
+      [
+        5.49,
+        23.77
+      ]
+    ],
+    "time": 6.840166666666667
+  },
+  "credit": {
+    "title": "Djokovic Playing",
+    "author": "Joe Shlabotnik",
+    "license": "CC BY-NC-SA 2.0",
+    "licenseURL": "https://creativecommons.org/licenses/by-nc-sa/2.0/",
+    "source": "https://www.flickr.com/photos/joeshlabotnik/7952794652/",
+    "changes": "Cut, converted, sound removed. The app draws its analysis over it."
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "id": "6F1B2C3D-0000-4000-8000-000000000105",
+  "title": "Returning a serve",
+  "player": "Novak Djokovic",
+  "date": "2012-09-06",
+  "video": "video.mp4",
+  "heightCm": 188,
+  "hand": "right",
+  "view": "side",
+  "content": "rally",
+  "strokes": [
+    {
+      "time": 2.336,
+      "type": "backhand"
+    }
+  ],
+  "credit": {
+    "title": "Djokovic Returns A Serve",
+    "author": "Joe Shlabotnik",
+    "license": "CC BY-NC-SA 2.0",
+    "licenseURL": "https://creativecommons.org/licenses/by-nc-sa/2.0/",
+    "source": "https://www.flickr.com/photos/joeshlabotnik/7952763310/",
+    "changes": "Cut, converted, sound removed. The app draws its analysis over it."
+  }
+}

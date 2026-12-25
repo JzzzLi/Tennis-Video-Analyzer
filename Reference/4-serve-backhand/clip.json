@@ -1,0 +1,81 @@
+{
+  "id": "6F1B2C3D-0000-4000-8000-000000000104",
+  "title": "Serve and backhand",
+  "player": "Novak Djokovic",
+  "date": "2012-09-06",
+  "video": "video.mp4",
+  "heightCm": 188,
+  "hand": "right",
+  "view": "side",
+  "strokes": [
+    {
+      "time": 1.455,
+      "type": "serve"
+    },
+    {
+      "time": 3.378,
+      "type": "backhand"
+    }
+  ],
+  "court": {
+    "fitted": {
+      "position": {
+        "x": 14.974521472877983,
+        "y": 1.419030159367937,
+        "z": 0.38540904687494915
+      },
+      "yaw": -1.4699915278379845,
+      "pitch": -0.006274420696347957,
+      "roll": -0.017042541512783095,
+      "focal": 2822.105670180967,
+      "width": 1280,
+      "height": 720,
+      "bend": 0
+    },
+    "imagePoints": [
+      [
+        296.98790236959263,
+        569.047754135226
+      ],
+      [
+        230.31981431377068,
+        797.3463532898537
+      ],
+      [
+        3272.203409824511,
+        598.9836667111479
+      ],
+      [
+        5977.980180882922,
+        808.6858856053899
+      ]
+    ],
+    "places": [
+      [
+        -5.49,
+        0
+      ],
+      [
+        5.49,
+        0
+      ],
+      [
+        -5.49,
+        23.77
+      ],
+      [
+        5.49,
+        23.77
+      ]
+    ],
+    "time": 2.4190833333333335
+  },
+  "credit": {
+    "title": "Djokovic Loses The Point",
+    "author": "Joe Shlabotnik",
+    "license": "CC BY-NC-SA 2.0",
+    "licenseURL": "https://creativecommons.org/licenses/by-nc-sa/2.0/",
+    "source": "https://www.flickr.com/photos/joeshlabotnik/7952782148/",
+    "changes": "Cut, converted, sound removed. The app draws its analysis over it."
+  }
+}

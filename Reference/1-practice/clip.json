@@ -1,0 +1,126 @@
+{
+  "id": "6F1B2C3D-0000-4000-8000-000000000101",
+  "title": "Practice rally",
+  "player": "Novak Djokovic",
+  "date": "2012-08-26",
+  "video": "video.mp4",
+  "heightCm": 188,
+  "hand": "right",
+  "view": "side",
+  "content": "rally",
+  "strokes": [
+    {
+      "time": 2.127,
+      "type": "backhand"
+    },
+    {
+      "time": 4.713,
+      "type": "backhand"
+    },
+    {
+      "time": 7.466,
+      "type": "forehand"
+    },
+    {
+      "time": 9.857,
+      "type": "backhand"
+    },
+    {
+      "time": 12.763,
+      "type": "backhand"
+    },
+    {
+      "time": 15.374,
+      "type": "forehand"
+    },
+    {
+      "time": 17.809,
+      "type": "backhand"
+    }
+  ],
+  "court": {
+    "fitted": {
+      "bend": -0.020194902534667093,
+      "focal": 1891.8234398074928,
+      "height": 720,
+      "pitch": 0.19068884811342007,
+      "position": {
+        "x": 12.529618587797488,
+        "y": 3.6568577750476408,
+        "z": -7.022723698494975
+      },
+      "roll": 0.031236419290556268,
+      "width": 1280,
+      "yaw": -1.0037259093290747
+    },
+    "imagePoints": [
+      [
+        279,
+        373
+      ],
+      [
+        337,
+        390
+      ],
+      [
+        557,
+        474
+      ],
+      [
+        893,
+        602
+      ],
+      [
+        1045,
+        667
+      ],
+      [
+        790,
+        325
+      ],
+      [
+        1053,
+        380
+      ]
+    ],
+    "places": [
+      [
+        -5.49,
+        0
+      ],
+      [
+        -4.12,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        4.12,
+        0
+      ],
+      [
+        5.49,
+        0
+      ],
+      [
+        -4.12,
+        5.49
+      ],
+      [
+        0,
+        5.49
+      ]
+    ],
+    "time": 2.002
+  },
+  "credit": {
+    "title": "2012 US Open Djokovic point",
+    "author": "JC (CaliTennis.com)",
+    "license": "CC BY-SA 2.0",
+    "licenseURL": "https://creativecommons.org/licenses/by-sa/2.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:2012_US_Open_Djokovic_point.webm",
+    "changes": "Cut, converted, sound removed. The app draws its analysis over it."
+  }
+}

@@ -1,0 +1,408 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		7E2215000000000000000009 /* TennisKit in Frameworks */ = {isa = PBXBuildFile; productRef = 7E2215000000000000000008 /* TennisKit */; };
+		7E221500000000000000000B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000000A /* Assets.xcassets */; };
+		7E2215000000000000000017 /* Reference in Resources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000016 /* Reference */; };
+		7E221500000000000000012C /* CompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000064 /* CompareView.swift */; };
+		7E221500000000000000012D /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000065 /* ContentView.swift */; };
+		7E221500000000000000012E /* CourtViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000066 /* CourtViews.swift */; };
+		7E221500000000000000012F /* FilmViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000067 /* FilmViews.swift */; };
+		7E2215000000000000000130 /* FilmingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000068 /* FilmingViews.swift */; };
+		7E2215000000000000000131 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000069 /* HomeView.swift */; };
+		7E2215000000000000000132 /* Illustrations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006A /* Illustrations.swift */; };
+		7E2215000000000000000133 /* LearnView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006B /* LearnView.swift */; };
+		7E2215000000000000000134 /* MovementTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006C /* MovementTab.swift */; };
+		7E2215000000000000000135 /* OverviewTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006D /* OverviewTab.swift */; };
+		7E2215000000000000000136 /* PlayerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006E /* PlayerViews.swift */; };
+		7E2215000000000000000137 /* ProgressOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006F /* ProgressOverviewView.swift */; };
+		7E2215000000000000000138 /* ServeTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000070 /* ServeTab.swift */; };
+		7E2215000000000000000139 /* SessionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000071 /* SessionDetailView.swift */; };
+		7E221500000000000000013A /* SessionListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000072 /* SessionListView.swift */; };
+		7E221500000000000000013B /* SessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000073 /* SessionStore.swift */; };
+		7E221500000000000000013C /* SetupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000074 /* SetupViews.swift */; };
+		7E221500000000000000013D /* ShareViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000075 /* ShareViews.swift */; };
+		7E221500000000000000013E /* ShotViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000076 /* ShotViews.swift */; };
+		7E221500000000000000013F /* Snapshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000077 /* Snapshots.swift */; };
+		7E2215000000000000000140 /* SpeedTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000078 /* SpeedTab.swift */; };
+		7E2215000000000000000141 /* Stills.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000079 /* Stills.swift */; };
+		7E2215000000000000000142 /* StorageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000007A /* StorageView.swift */; };
+		7E2215000000000000000143 /* StrokeBreakdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000007B /* StrokeBreakdown.swift */; };
+		7E2215000000000000000144 /* StrokesTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000007C /* StrokesTab.swift */; };
+		7E2215000000000000000145 /* TennisAnalyzerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000007D /* TennisAnalyzerApp.swift */; };
+		7E2215000000000000000146 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000007E /* Theme.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		7E2215000000000000000006 /* Tennis Analyzer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Tennis Analyzer.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		7E221500000000000000000A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		7E221500000000000000000C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		7E2215000000000000000016 /* Reference */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Reference; path = ../Reference; sourceTree = "<group>"; };
+		7E2215000000000000000064 /* CompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareView.swift; sourceTree = "<group>"; };
+		7E2215000000000000000065 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		7E2215000000000000000066 /* CourtViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourtViews.swift; sourceTree = "<group>"; };
+		7E2215000000000000000067 /* FilmViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmViews.swift; sourceTree = "<group>"; };
+		7E2215000000000000000068 /* FilmingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmingViews.swift; sourceTree = "<group>"; };
+		7E2215000000000000000069 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		7E221500000000000000006A /* Illustrations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Illustrations.swift; sourceTree = "<group>"; };
+		7E221500000000000000006B /* LearnView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearnView.swift; sourceTree = "<group>"; };
+		7E221500000000000000006C /* MovementTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovementTab.swift; sourceTree = "<group>"; };
+		7E221500000000000000006D /* OverviewTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewTab.swift; sourceTree = "<group>"; };
+		7E221500000000000000006E /* PlayerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerViews.swift; sourceTree = "<group>"; };
+		7E221500000000000000006F /* ProgressOverviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressOverviewView.swift; sourceTree = "<group>"; };
+		7E2215000000000000000070 /* ServeTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServeTab.swift; sourceTree = "<group>"; };
+		7E2215000000000000000071 /* SessionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionDetailView.swift; sourceTree = "<group>"; };
+		7E2215000000000000000072 /* SessionListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionListView.swift; sourceTree = "<group>"; };
+		7E2215000000000000000073 /* SessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStore.swift; sourceTree = "<group>"; };
+		7E2215000000000000000074 /* SetupViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupViews.swift; sourceTree = "<group>"; };
+		7E2215000000000000000075 /* ShareViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViews.swift; sourceTree = "<group>"; };
+		7E2215000000000000000076 /* ShotViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShotViews.swift; sourceTree = "<group>"; };
+		7E2215000000000000000077 /* Snapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Snapshots.swift; sourceTree = "<group>"; };
+		7E2215000000000000000078 /* SpeedTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedTab.swift; sourceTree = "<group>"; };
+		7E2215000000000000000079 /* Stills.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stills.swift; sourceTree = "<group>"; };
+		7E221500000000000000007A /* StorageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageView.swift; sourceTree = "<group>"; };
+		7E221500000000000000007B /* StrokeBreakdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrokeBreakdown.swift; sourceTree = "<group>"; };
+		7E221500000000000000007C /* StrokesTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrokesTab.swift; sourceTree = "<group>"; };
+		7E221500000000000000007D /* TennisAnalyzerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TennisAnalyzerApp.swift; sourceTree = "<group>"; };
+		7E221500000000000000007E /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		7E221500000000000000000E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7E2215000000000000000009 /* TennisKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		7E2215000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				7E2215000000000000000003 /* TennisAnalyzerApp */,
+				7E221500000000000000000A /* Assets.xcassets */,
+				7E221500000000000000000C /* Info.plist */,
+				7E2215000000000000000016 /* Reference */,
+				7E2215000000000000000004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		7E2215000000000000000003 /* TennisAnalyzerApp */ = {
+			isa = PBXGroup;
+			children = (
+				7E2215000000000000000064 /* CompareView.swift */,
+				7E2215000000000000000065 /* ContentView.swift */,
+				7E2215000000000000000066 /* CourtViews.swift */,
+				7E2215000000000000000067 /* FilmViews.swift */,
+				7E2215000000000000000068 /* FilmingViews.swift */,
+				7E2215000000000000000069 /* HomeView.swift */,
+				7E221500000000000000006A /* Illustrations.swift */,
+				7E221500000000000000006B /* LearnView.swift */,
+				7E221500000000000000006C /* MovementTab.swift */,
+				7E221500000000000000006D /* OverviewTab.swift */,
+				7E221500000000000000006E /* PlayerViews.swift */,
+				7E221500000000000000006F /* ProgressOverviewView.swift */,
+				7E2215000000000000000070 /* ServeTab.swift */,
+				7E2215000000000000000071 /* SessionDetailView.swift */,
+				7E2215000000000000000072 /* SessionListView.swift */,
+				7E2215000000000000000073 /* SessionStore.swift */,
+				7E2215000000000000000074 /* SetupViews.swift */,
+				7E2215000000000000000075 /* ShareViews.swift */,
+				7E2215000000000000000076 /* ShotViews.swift */,
+				7E2215000000000000000077 /* Snapshots.swift */,
+				7E2215000000000000000078 /* SpeedTab.swift */,
+				7E2215000000000000000079 /* Stills.swift */,
+				7E221500000000000000007A /* StorageView.swift */,
+				7E221500000000000000007B /* StrokeBreakdown.swift */,
+				7E221500000000000000007C /* StrokesTab.swift */,
+				7E221500000000000000007D /* TennisAnalyzerApp.swift */,
+				7E221500000000000000007E /* Theme.swift */,
+			);
+			name = TennisAnalyzerApp;
+			path = ../Sources/TennisAnalyzerApp;
+			sourceTree = "<group>";
+		};
+		7E2215000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7E2215000000000000000006 /* Tennis Analyzer.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7E2215000000000000000005 /* Tennis Analyzer */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7E2215000000000000000011 /* Build configuration list for PBXNativeTarget "Tennis Analyzer" */;
+			buildPhases = (
+				7E221500000000000000000D /* Sources */,
+				7E221500000000000000000E /* Frameworks */,
+				7E221500000000000000000F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "Tennis Analyzer";
+			packageProductDependencies = (
+				7E2215000000000000000008 /* TennisKit */,
+			);
+			productName = "Tennis Analyzer";
+			productReference = 7E2215000000000000000006 /* Tennis Analyzer.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		7E2215000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					7E2215000000000000000005 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = 7E2215000000000000000010 /* Build configuration list for PBXProject "TennisAnalyzer" */;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 7E2215000000000000000002;
+			packageReferences = (
+				7E2215000000000000000007 /* XCLocalSwiftPackageReference ".." */,
+			);
+			productRefGroup = 7E2215000000000000000004 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7E2215000000000000000005 /* Tennis Analyzer */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		7E221500000000000000000F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7E221500000000000000000B /* Assets.xcassets in Resources */,
+				7E2215000000000000000017 /* Reference in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7E221500000000000000000D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7E221500000000000000012C /* CompareView.swift in Sources */,
+				7E221500000000000000012D /* ContentView.swift in Sources */,
+				7E221500000000000000012E /* CourtViews.swift in Sources */,
+				7E221500000000000000012F /* FilmViews.swift in Sources */,
+				7E2215000000000000000130 /* FilmingViews.swift in Sources */,
+				7E2215000000000000000131 /* HomeView.swift in Sources */,
+				7E2215000000000000000132 /* Illustrations.swift in Sources */,
+				7E2215000000000000000133 /* LearnView.swift in Sources */,
+				7E2215000000000000000134 /* MovementTab.swift in Sources */,
+				7E2215000000000000000135 /* OverviewTab.swift in Sources */,
+				7E2215000000000000000136 /* PlayerViews.swift in Sources */,
+				7E2215000000000000000137 /* ProgressOverviewView.swift in Sources */,
+				7E2215000000000000000138 /* ServeTab.swift in Sources */,
+				7E2215000000000000000139 /* SessionDetailView.swift in Sources */,
+				7E221500000000000000013A /* SessionListView.swift in Sources */,
+				7E221500000000000000013B /* SessionStore.swift in Sources */,
+				7E221500000000000000013C /* SetupViews.swift in Sources */,
+				7E221500000000000000013D /* ShareViews.swift in Sources */,
+				7E221500000000000000013E /* ShotViews.swift in Sources */,
+				7E221500000000000000013F /* Snapshots.swift in Sources */,
+				7E2215000000000000000140 /* SpeedTab.swift in Sources */,
+				7E2215000000000000000141 /* Stills.swift in Sources */,
+				7E2215000000000000000142 /* StorageView.swift in Sources */,
+				7E2215000000000000000143 /* StrokeBreakdown.swift in Sources */,
+				7E2215000000000000000144 /* StrokesTab.swift in Sources */,
+				7E2215000000000000000145 /* TennisAnalyzerApp.swift in Sources */,
+				7E2215000000000000000146 /* Theme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		7E2215000000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		7E2215000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		7E2215000000000000000014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 4;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Tennis Analyzer";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.sports";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Clips and pictures you share from a session can be saved to your photos.";
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.3;
+				PRODUCT_BUNDLE_IDENTIFIER = local.tennisanalyzer.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		7E2215000000000000000015 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 4;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Tennis Analyzer";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.sports";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Clips and pictures you share from a session can be saved to your photos.";
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.3;
+				PRODUCT_BUNDLE_IDENTIFIER = local.tennisanalyzer.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		7E2215000000000000000010 /* Build configuration list for PBXProject "TennisAnalyzer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E2215000000000000000012 /* Debug */,
+				7E2215000000000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7E2215000000000000000011 /* Build configuration list for PBXNativeTarget "Tennis Analyzer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E2215000000000000000014 /* Debug */,
+				7E2215000000000000000015 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		7E2215000000000000000007 /* XCLocalSwiftPackageReference ".." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ..;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		7E2215000000000000000008 /* TennisKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7E2215000000000000000007 /* XCLocalSwiftPackageReference ".." */;
+			productName = TennisKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 7E2215000000000000000001 /* Project object */;
+}
