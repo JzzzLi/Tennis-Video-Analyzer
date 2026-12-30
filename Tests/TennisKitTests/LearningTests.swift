@@ -126,13 +126,24 @@ import Testing
                 let stroke = try #require(clips[key.clip].strokes.first { $0.id == key.stroke })
                 #expect(stroke.type == type)
                 // Every key moment stands still once, long enough to read, on the picture that belongs to it.
+                // Except for the hit, that may be one right next to it that shows more of what was measured.
                 let stills = parts.filter(\.isStill)
                 #expect(stills.compactMap(\.moment) == stroke.keyMoments.sorted { $0.time < $1.time }.map(\.kind).filter { $0 != .start })
                 for p in stills {
                     let time = try #require(stroke.keyMoments.first { $0.kind == p.moment }?.time)
-                    #expect(abs(p.from - time) < 0.02 && p.length >= 2.4 && p.text?.isEmpty == false)
+                    #expect(abs(p.from - time) < (p.moment == .contact ? 0.02 : 0.095) && p.length >= 2.4 && p.text?.isEmpty == false)
                     #expect(p.videoTime(at: p.start + 0.7 * p.length) == p.from)
+                    // What is said is shown on the body as far as this picture can show it, one after the other.
+                    let marks = p.facts.compactMap(\.mark), report = clips[key.clip]
+                    let there = try #require(report.timeline.first { $0.t == p.from }), root = try #require(there.skeleton?.rootPoint), shown = p.crop ?? CGRect(origin: .zero, size: report.video.displaySize)
+                    #expect(marks.count >= Film.facts(stroke, p.moment!, of: report, at: time, speed: .kmh).filter { $0.mark != nil }.count)
+                    // The words go where the player isn't.
+                    let place = try #require(p.place)
+                    #expect(abs(shown.minX + place * shown.width - root.x) < 0.01 && (0...1).contains(place))
+                    #expect(marks.allSatisfy { k in report.highlight(k, of: stroke, at: p.from) != nil && p.facts.contains { $0.text.hasPrefix(stroke.metric(k)?.name ?? "?") } })
+                    #expect(p.mark(at: p.start) == marks.first && p.mark(at: p.end - 0.01) == marks.last && p.length >= 1.8 * Double(marks.count))
                 }
+                #expect(parts.allSatisfy { $0.isStill || $0.facts.isEmpty && $0.mark(at: $0.start) == nil })
                 // In between it runs four times slower, and nothing is shown twice or left out.
                 for p in parts where !p.isStill { #expect(abs(p.length - 4 * (p.to - p.from)) < 1e-6) }
                 for (a, b) in zip(parts, parts.dropFirst()) { #expect(b.from == a.to) }
@@ -146,7 +157,8 @@ import Testing
             }
         }
         let contact = try #require(film.parts.first { $0.moment == .contact })
-        #expect(contact.text?.contains("Ball ") == true || clips[contact.clip].strokes.first { $0.id == contact.stroke }?.ballSpeedText(.kmh) == nil)
+        #expect(film.parts.contains { !$0.facts.compactMap(\.mark).isEmpty })
+        #expect(contact.facts.contains { $0.text.hasPrefix("Ball ") } || clips[contact.clip].strokes.first { $0.id == contact.stroke }?.ballSpeedText(.kmh) == nil)
         #expect(Film.lesson([]).parts.isEmpty && Film.lesson([]).duration == 0 && Film.lesson([]).part(at: 0) == nil)
     }
 
@@ -255,20 +267,34 @@ import Testing
             #expect(found.typeConfidence == 1 && !found.typeEditedByUser)
             #expect(found.startTime <= found.backswingEndTime && found.backswingEndTime < found.contactTime && found.contactTime < found.endTime)
         }
+        #expect(!report.settings.hasReadTurns && report.strokes.allSatisfy { $0.metrics.allSatisfy { $0.sight?.isRead == nil } })
+
+        // How far the body turns, as read from the pictures, counts more than what is measured in them; the rest stays as it was.
+        let hit = truth[0].contactTime + 0.05
+        settings.knownStrokes![0].turn = .init(time: hit - 0.4, shoulders: 117, hips: 88)
+        let read = try AnalysisPipeline.analyze(scan: scan, settings: settings)
+        #expect(read.settings.hasReadTurns && read.strokes.map(\.type) == report.strokes.map(\.type))
+        for (key, value) in [(MetricKey.shoulderTurn, 117.0), (.hipTurn, 88), (.hipShoulderSeparation, 29)] {
+            let m = try #require(read.strokes[0].metric(key)), s = try #require(m.sight)
+            #expect(m.value == value && s.isRead == true && abs(s.time - (hit - 0.4)) < 0.02 && (10...15).contains(s.error ?? 0))
+        }
+        let others: (StrokeResult) -> [Metric] = { $0.metrics.filter { ![.shoulderTurn, .hipTurn, .hipShoulderSeparation].contains($0.key) } }
+        #expect(others(read.strokes[0]) == others(report.strokes[0]) && read.strokes[1].metrics == report.strokes[1].metrics && read.strokes[2].metrics == report.strokes[2].metrics)
     }
 
     @Test func descriptionOfAClip() throws {
         let json = """
         {"id": "6F1B2C3D-0000-4000-8000-0000000000AB", "title": "A practice point", "player": "Novak Djokovic", "date": "2012-09-04",
          "video": "video.mp4", "heightCm": 188, "hand": "right", "view": "sideBack", "content": "rally", "playerPlace": [640.5, 300], "playerTime": 1.5,
-         "strokes": [{"time": 3.21, "type": "backhand"}, {"time": 6.5, "type": "forehand", "isUnclear": true}], "ball": false,
+         "strokes": [{"time": 3.21, "type": "backhand", "turn": {"time": 2.9, "shoulders": 105, "hips": 80}}, {"time": 6.5, "type": "forehand", "isUnclear": true}], "ball": false,
+         "fieldOfView": 15.9,
          "credit": {"title": "Point", "author": "Somebody", "license": "CC BY-SA 2.0", "licenseURL": "https://creativecommons.org/licenses/by-sa/2.0/", "changes": "Converted."}}
         """
         let clip = try JSONDecoder().decode(ReferenceClip.self, from: Data(json.utf8)), s = clip.settings
         #expect(s.playerHeightCm == 188 && s.handedness == .right && s.cameraView == .sideBack && s.content == .rally)
         #expect(s.playerHint == Vec2(640.5, 300) && s.playerHintTime == 1.5)
-        #expect(s.knownStrokes == [.init(time: 3.21, type: .backhand), .init(time: 6.5, type: .forehand, isUnclear: true)] && s.strokeTypeOverrides.isEmpty)
-        #expect(!s.trackBall)
+        #expect(s.knownStrokes == [.init(time: 3.21, type: .backhand, turn: .init(time: 2.9, shoulders: 105, hips: 80)), .init(time: 6.5, type: .forehand, isUnclear: true)] && s.strokeTypeOverrides.isEmpty)
+        #expect(!s.trackBall && s.lensFieldOfViewDegrees == 15.9 && s.hasReadTurns)
         let day = try #require(clip.recordedAt)
         #expect(Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: day) == DateComponents(year: 2012, month: 9, day: 4))
         #expect(clip.credit?.source == nil && clip.credit?.license == "CC BY-SA 2.0")

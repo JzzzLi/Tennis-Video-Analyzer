@@ -19,20 +19,22 @@ struct MovementTab: View {
             }
         }
         Card("Running speed", subtitle: m.speedParts.count > 1 ? "Drag to move through the video. The line stops where you can't be seen well enough." : "Drag to move through the video") {
-            Chart {
-                ForEach(Array(m.speedParts.enumerated()), id: \.offset) { i, part in
-                    ForEach(part, id: \.t) { p in
-                        LineMark(x: .value("Time", p.t), y: .value(unit.symbol, unit.value(p.v)), series: .value("Part", i))
-                            .foregroundStyle(Theme.accent)
-                            .lineStyle(StrokeStyle(lineWidth: 2))
-                            .interpolationMethod(.monotone)
+            AdjustableHeight(.overTime, "the chart", usual: 160) { height in
+                Chart {
+                    ForEach(Array(m.speedParts.enumerated()), id: \.offset) { i, part in
+                        ForEach(part, id: \.t) { p in
+                            LineMark(x: .value("Time", p.t), y: .value(unit.symbol, unit.value(p.v)), series: .value("Part", i))
+                                .foregroundStyle(Theme.accent)
+                                .lineStyle(StrokeStyle(lineWidth: 2))
+                                .interpolationMethod(.monotone)
+                        }
                     }
+                    contactMarks(report)
                 }
-                contactMarks(report)
+                .videoTimeAxis(report, playback)
+                .chartYAxisLabel(unit.symbol, position: .topLeading)
+                .frame(height: height)
             }
-            .videoTimeAxis(report, playback)
-            .chartYAxisLabel(unit.symbol, position: .topLeading)
-            .frame(height: 160)
         }
         if m.method == "court", !m.courtPositions.isEmpty {
             Card(session.isModel ? "On the court" : "Where you moved", subtitle: "\(session.isModel ? "The player’s" : "Your") half of the court from above, with the net at the top") {
@@ -54,6 +56,10 @@ struct CourtMap: View {
         // Court frame: x across (0 = centre), y from the near baseline (0) to the net (11.885). Behind the
         // baseline as much as is needed.
         let xr = (-6.4)...6.4, yr = min(-2.2, max(-6, (positions.map(\.y).min() ?? 0) - 1.4))...12.4
+        AdjustableHeight(.court, "the court", usual: 340, aspect: (xr.upperBound - xr.lowerBound) / (yr.upperBound - yr.lowerBound)) { drawing(xr, yr).frame(height: $0) }
+    }
+
+    private func drawing(_ xr: ClosedRange<Double>, _ yr: ClosedRange<Double>) -> some View {
         Canvas { ctx, size in
             let s = min(size.width / (xr.upperBound - xr.lowerBound), size.height / (yr.upperBound - yr.lowerBound))
             let ox = size.width / 2, oy = size.height + yr.lowerBound * s
@@ -86,8 +92,7 @@ struct CourtMap: View {
                 ctx.draw(label, at: middle)
             }
         }
-        .aspectRatio((xr.upperBound - xr.lowerBound) / (yr.upperBound - yr.lowerBound), contentMode: .fit)
-        .frame(maxWidth: .infinity, maxHeight: 340)
+        .frame(maxWidth: .infinity)
         .accessibilityLabel("Map of your half of the court with the way you moved")
     }
 }

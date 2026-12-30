@@ -13,10 +13,11 @@ struct ModelStroke {
 }
 
 /// What can be learned from somebody who plays well: their strokes as a film with slow motion, moment by moment next to the
-/// player's own, and measured in the same way.
+/// player's own, and measured in the same way (all but how far the body turns in the videos that come with the app).
 struct LearnView: View {
     @Environment(SessionStore.self) private var store
-    @State private var width: CGFloat = 900
+    @Environment(\.isBehind) private var isBehind
+    @State private var window = CGSize(width: 900, height: 700)
     @State private var chosen: String?
     @State private var type: StrokeType? = LearnView.preview
     @State private var removal: Removal?
@@ -24,7 +25,8 @@ struct LearnView: View {
     /// To see another kind of stroke on development screenshots.
     static var preview: StrokeType?
 
-    private var isNarrow: Bool { width < 640 }
+    private var isNarrow: Bool { window.width < 640 }
+    private var edge: CGFloat { isNarrow ? 16 : 28 }
     private var names: [String] {
         var seen = Set<String>()
         return store.models.compactMap(\.roleModel?.name).filter { seen.insert($0).inserted }
@@ -32,7 +34,7 @@ struct LearnView: View {
 
     var body: some View {
         let names = names, name = chosen.flatMap { names.contains($0) ? $0 : nil } ?? names.first
-        let models = store.models.filter { $0.roleModel?.name == name }
+        let models = store.models.filter { $0.roleModel?.name == name }, film = film
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 if let name, !models.isEmpty {
@@ -45,31 +47,51 @@ struct LearnView: View {
                     nobody
                 }
             }
-            .padding(isNarrow ? 16 : 28)
-            .frame(maxWidth: 1080)
+            .padding(edge)
+            // A larger film may need a wider page.
+            .frame(maxWidth: max(1080, film.height * 16 / 9 + 24 + 2 * edge))
             .frame(maxWidth: .infinity)
         }
         .background(Theme.canvas)
-        .background { GeometryReader { g in Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { _, new in width = new } } }
-        .navigationTitle(name.map { "Learn from \($0)" } ?? "Learn from a Pro")
+        .background { GeometryReader { g in Color.clear.onAppear { window = g.size }.onChange(of: g.size) { _, new in window = new } } }
+        .navigationTitle(isBehind ? CompareView.title : name.map { "Learn from \($0)" } ?? "Learn from a Pro")
+        .onChange(of: store.sizeCommand) { _, new in if let new, !isBehind { setFilm(film.range.fitting(new.applied(to: film.height))) } }
         .removalDialog($removal)
     }
 
     // MARK: The film
 
+    /// How high the film is: as chosen, and what is possible.
+    private var film: (height: CGFloat, range: ClosedRange<CGFloat>) {
+        func height(_ page: CGFloat) -> CGFloat { max(90, (page - 2 * edge - 24) * 9 / 16) }
+        let range: ClosedRange<CGFloat> = .sizes(min(180, height(window.width)), height(window.width))
+        return (range.fitting(store.layout[.film].map { $0 * window.height } ?? height(min(1080, window.width))), range)
+    }
+
+    /// Nil = back to the usual size.
+    private func setFilm(_ new: CGFloat?) { store.layout[.film] = new.map { $0 / max(1, window.height) } }
+
     private func intro(_ name: String, _ names: [String], _ models: [SessionRecord]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                SectionTitle("Learn from \(name)", note: "First at full speed, then stroke by stroke in slow motion. The app measured these videos the same way as yours.")
+                SectionTitle("Learn from \(name)", note: "First at full speed, then stroke by stroke in slow motion. The app measured these videos the same way as yours." + (areTurnsRead(models) ? " Only how far the body turns was read from the pictures by eye." : ""))
                 if names.count > 1 {
                     Picker("Player", selection: Binding(get: { name }, set: { chosen = $0 })) { ForEach(names, id: \.self) { Text($0).tag($0) } }
                         .labelsHidden().fixedSize()
                 }
             }
             let clips = clips(models)
-            if !clips.isEmpty { FilmCard(clips: clips).id(name) }
+            if !clips.isEmpty {
+                let film = film
+                VStack(spacing: 0) {
+                    FilmCard(clips: clips, height: film.height).id(name)
+                    ResizeGrip(axis: .vertical, name: "the film", size: film.height, range: film.range) { setFilm($0) }.padding(.bottom, -8)
+                }
+            }
         }
     }
+
+    private func areTurnsRead(_ models: [SessionRecord]) -> Bool { models.contains { store.report(for: $0.id)?.settings.hasReadTurns == true } }
 
     /// What the film is cut from: videos of the same shape, those that come with the app first.
     private func clips(_ models: [SessionRecord]) -> [FilmClip] {
@@ -196,24 +218,25 @@ private struct Lesson: View {
     var body: some View {
         let mine = mine, best = mine?.strokes.max { $0.score < $1.score }
         if let model = store.model(for: type, view: mine?.report.cameraView ?? .sideBack, name: name) {
-            let theirs = store.models.filter { $0.roleModel?.name == name }.compactMap { store.report(for: $0.id) }.flatMap(\.strokes)
-            let comparison = ModelComparison(type, mine: mine?.strokes ?? [], theirs: theirs)
+            let videos = store.models.filter { $0.roleModel?.name == name }.compactMap { r in store.report(for: r.id).map { (record: r, report: $0) } }
+            let comparison = ModelComparison(type, mine: mine?.strokes ?? [], theirs: videos.flatMap(\.report.strokes))
             pictures(model, mine.flatMap { m in best.map { (m.record, m.report, $0) } })
             if let mine {
-                lessons(comparison, model, mine.report)
+                lessons(comparison, model, (mine.record, mine.report), videos)
             } else {
                 Notice("Film a few \(type.displayName.lowercased())s of your own, and this page shows what \(model.name) does differently.", symbol: "video.badge.plus") {
                     Button("Import Video…") { store.importRequested = true }.buttonStyle(QuietButtonStyle())
                 }
             }
-            table(comparison, model, mine)
+            table(comparison, model, mine, videos)
         }
     }
 
     // MARK: Pictures
 
     private func pictures(_ model: ModelStroke, _ mine: (record: SessionRecord, report: AnalysisReport, stroke: StrokeResult)?) -> some View {
-        let moments = model.stroke.keyMoments.filter { $0.kind != .start }
+        let moments = model.stroke.keyMoments.filter { $0.kind != .start }, range: ClosedRange<CGFloat> = 110...460
+        let width = range.fitting(store.layout[.lesson] ?? (isNarrow ? 150 : max(150, min(230, 960 / CGFloat(max(1, moments.count)) - 12)))).rounded()
         return Card {
             ScrollView(.horizontal, showsIndicators: hasSidewaysBar) {
                 HStack(alignment: .top, spacing: 12) {
@@ -224,7 +247,7 @@ private struct Lesson: View {
                                 VStack(spacing: 8) {
                                     TaggedStill(tag: model.name, report: model.report, videoURL: model.videoURL, stroke: model.stroke, time: m.time)
                                     if let mine, let there = mine.stroke.moment(m.kind) {
-                                        TaggedStill(tag: "You", report: mine.report, videoURL: store.videoURL(for: mine.record), stroke: mine.stroke, time: there.time)
+                                        TaggedStill(tag: "You", isYours: true, report: mine.report, videoURL: store.videoURL(for: mine.record), stroke: mine.stroke, time: there.time)
                                     }
                                 }
                             }
@@ -232,10 +255,12 @@ private struct Lesson: View {
                             .help(mine == nil ? "Look at it in the video" : "Play both side by side")
                             Text(Coaching.cue(for: m.kind, type: type)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
-                        .frame(width: isNarrow ? 150 : max(150, min(230, 960 / CGFloat(max(1, moments.count)) - 12)))
+                        .frame(width: width)
                     }
                 }
             }
+            // One or two pictures of 3 by 4 above each other grow with it.
+            ResizeGrip(axis: .vertical, name: "the pictures", size: width, range: range, gain: mine == nil ? 3.0 / 4 : 3.0 / 8, thickness: 14) { store.layout[.lesson] = $0 }.padding(.vertical, -6)
             if let mine, store.hasVideo(mine.record.id) {
                 let whole = Button { open(mine.record, mine.stroke, model, nil) } label: { Label("Play Both Side by Side", systemImage: "play.fill").fixedSize() }.buttonStyle(AccentButtonStyle())
                 ViewThatFits(in: .horizontal) {
@@ -270,63 +295,130 @@ private struct Lesson: View {
             store.requestedTime = moment.flatMap { model.stroke.moment($0)?.time } ?? model.stroke.contactTime
             return store.open(model.record.id, tab: type == .serve ? .serve : .strokes)
         }
-        store.comparison = StrokePair(a: .init(session: record.id, stroke: stroke.id), b: .init(session: model.record.id, stroke: model.stroke.id), type: type)
-        store.requestedMoment = moment
-        store.selection = .compare
+        store.compare(StrokePair(a: .init(session: record.id, stroke: stroke.id), b: .init(session: model.record.id, stroke: model.stroke.id), type: type), at: moment)
     }
 
     // MARK: What to copy
 
-    private func lessons(_ comparison: ModelComparison, _ model: ModelStroke, _ report: AnalysisReport) -> some View {
-        let advice = comparison.lessons(limit: 3), rows = advice.isEmpty ? comparison.differences(limit: 3) : advice
-        return Card(rows.isEmpty ? "Hardly any difference" : advice.isEmpty ? "Where you differ most" : "What to copy from \(model.name)",
-                    subtitle: rows.isEmpty ? "In everything that could be measured in both, you are close to \(model.name)."
-                        : advice.isEmpty ? "You are on target or close to it in all of these, so nothing has to change. The ball may simply have come differently." : nil) {
-            ForEach(rows) { row in
-                if row.id != rows.first?.id { Divider() }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(row.advice ?? row.key.displayName).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                    if let a = row.mine, let b = row.theirs, let gauge = QualityScorer.gauge(for: row.key, type: type) {
-                        TargetGauge(gauge: gauge, value: a.value, score: a.score, isOnTarget: a.isOnTarget(height: report.heightMeters, speed: unit), height: 10, model: b.value)
-                        FlowRow(spacing: 16) {
-                            if row.advice != nil { Text(row.key.displayName).foregroundStyle(.secondary) }
-                            Text("You ").foregroundStyle(.secondary) + Text(a.text(height: report.heightMeters, speed: unit)).bold()
-                            HStack(spacing: 4) { ModelMark().frame(width: 11, height: 11); Text("\(model.name) ").foregroundStyle(.secondary) + Text(b.text(height: model.report.heightMeters, speed: unit)).bold() }
-                            if let target = a.idealText(height: report.heightMeters, speed: unit) { Text("Target \(target)").foregroundStyle(.secondary) }
-                        }
-                        .font(.caption)
-                    }
-                }
-                .accessibilityElement(children: .combine)
+    private typealias Example = (record: SessionRecord, report: AnalysisReport, stroke: StrokeResult)
+
+    /// Of the strokes on which it can be seen what was measured, the one closest to the average.
+    private func example(_ key: MetricKey, near average: Double, in videos: [(record: SessionRecord, report: AnalysisReport)]) -> Example? {
+        let all = videos.flatMap { v in
+            v.report.strokes.filter { $0.type == type }.compactMap { s in s.metric(key).flatMap { $0.reliability >= 0.4 ? (example: (v.record, v.report, s) as Example, off: abs($0.value - average)) : nil } }
+        }
+        return all.sorted { $0.off < $1.off }.first { $0.example.report.highlight(key, of: $0.example.stroke) != nil }?.example
+    }
+
+    /// A stroke of each that shows a measurement. Nil if it can't be seen on both.
+    private func examples(_ row: ModelComparison.Row, _ mine: (record: SessionRecord, report: AnalysisReport), _ theirs: [(record: SessionRecord, report: AnalysisReport)]) -> (you: Example, they: Example)? {
+        guard let a = row.mine, let b = row.theirs, let you = example(row.key, near: a.value, in: [mine]), let they = example(row.key, near: b.value, in: theirs) else { return nil }
+        return (you, they)
+    }
+
+    /// Plays them side by side, stopped where it was measured.
+    private func compare(_ key: MetricKey, _ you: Example, _ they: Example) {
+        store.compare(StrokePair(a: .init(session: you.record.id, stroke: you.stroke.id), b: .init(session: they.record.id, stroke: they.stroke.id), type: type), at: key.moment(in: type), showing: key)
+    }
+
+    /// Both next to each other, with what was measured drawn on the body.
+    private func pair(_ row: ModelComparison.Row, _ mine: (record: SessionRecord, report: AnalysisReport), _ theirs: [(record: SessionRecord, report: AnalysisReport)], _ name: String) -> AnyView? {
+        guard let (you, they) = examples(row, mine, theirs) else { return nil }
+        return AnyView(Button { compare(row.key, you, they) } label: {
+            HStack(alignment: .top, spacing: 8) {
+                TaggedStill(tag: "You", isYours: true, report: you.report, videoURL: store.videoURL(for: you.record), stroke: you.stroke, time: you.stroke.contactTime, mark: row.key)
+                TaggedStill(tag: name, report: they.report, videoURL: store.videoURL(for: they.record), stroke: they.stroke, time: they.stroke.contactTime, mark: row.key)
             }
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(store.hasVideo(you.record.id))
+        .help("Play both side by side")
+        .accessibilityLabel("\(row.key.displayName): you and \(name). Play both side by side"))
+    }
+
+    private func lessons(_ comparison: ModelComparison, _ model: ModelStroke, _ mine: (record: SessionRecord, report: AnalysisReport), _ theirs: [(record: SessionRecord, report: AnalysisReport)]) -> some View {
+        let advice = comparison.lessons(limit: 3), rows = advice.isEmpty ? comparison.differences(limit: 3) : advice
+        let pairs = rows.map { pair($0, mine, theirs, model.name) }
+        let about = pairs.contains { $0 != nil } ? "The numbers are averages, and each picture shows a stroke close to its average." + (store.hasVideo(mine.record.id) ? " Click two pictures to play them side by side." : "") : nil
+        let calm = advice.isEmpty ? "You are on target or close to it in all of these, so nothing has to change. The ball may simply have come differently." : nil
+        return Card(rows.isEmpty ? "Hardly any difference" : advice.isEmpty ? "Where you differ most" : "What to copy from \(model.name)",
+                    subtitle: rows.isEmpty ? "In everything that could be measured in both, you are close to \(model.name)." : calm.map { c in about.map { c + " " + $0 } ?? c } ?? about) {
+            ForEach(Array(zip(rows, pairs)), id: \.0.id) { row, pair in
+                if row.id != rows.first?.id { Divider() }
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(row.advice ?? row.key.displayName).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    if let pair {
+                        let side = min(240, max(84, store.layout[.picture] ?? 130))
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .top, spacing: 14) {
+                                pair.frame(width: 2 * side + 8)
+                                VStack(alignment: .leading, spacing: 10) { numbers(row, model, mine.report); whatIsMarked(row.key) }.frame(minWidth: 280, idealWidth: 280, maxWidth: .infinity, alignment: .leading)
+                            }
+                            VStack(alignment: .leading, spacing: 10) { numbers(row, model, mine.report); pair.frame(maxWidth: 330); whatIsMarked(row.key) }
+                        }
+                    } else { numbers(row, model, mine.report) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func whatIsMarked(_ key: MetricKey) -> some View { if let text = key.markText { MarkText(text).font(.caption) } }
+
+    @ViewBuilder private func numbers(_ row: ModelComparison.Row, _ model: ModelStroke, _ report: AnalysisReport) -> some View {
+        if let a = row.mine, let b = row.theirs, let gauge = QualityScorer.gauge(for: row.key, type: type) {
+            VStack(alignment: .leading, spacing: 8) {
+                TargetGauge(gauge: gauge, value: a.value, score: a.score, isOnTarget: a.isOnTarget(height: report.heightMeters, speed: unit), height: 10, model: b.value)
+                FlowRow(spacing: 16) {
+                    if row.advice != nil { Text(row.key.displayName).foregroundStyle(.secondary) }
+                    Text("You ").foregroundStyle(.secondary) + Text(a.text(height: report.heightMeters, speed: unit)).bold()
+                    HStack(spacing: 4) { ModelMark().frame(width: 11, height: 11); Text("\(model.name) ").foregroundStyle(.secondary) + Text(b.text(height: model.report.heightMeters, speed: unit)).bold() }
+                    if let target = a.idealText(height: report.heightMeters, speed: unit) { Text("Target \(target)").foregroundStyle(.secondary) }
+                }
+                .font(.caption)
+            }
+            .accessibilityElement(children: .combine)
         }
     }
 
     // MARK: Numbers
 
-    private func table(_ comparison: ModelComparison, _ model: ModelStroke, _ mine: (record: SessionRecord, report: AnalysisReport, strokes: [StrokeResult])?) -> some View {
-        let their = store.models.filter { $0.roleModel?.name == name }.compactMap { store.report(for: $0.id) }.flatMap(\.strokes).filter { $0.type == type }
-        let scored = comparison.rows.filter { ($0.theirs?.score ?? $0.mine?.score) != nil }
+    private func table(_ comparison: ModelComparison, _ model: ModelStroke, _ mine: (record: SessionRecord, report: AnalysisReport, strokes: [StrokeResult])?, _ videos: [(record: SessionRecord, report: AnalysisReport)]) -> some View {
+        let their = videos.flatMap(\.report.strokes).filter { $0.type == type }
+        let scored = comparison.rows.filter { ($0.theirs?.score ?? $0.mine?.score) != nil || QualityScorer.belongs($0.key, to: type) }
         let ball = averageBall(their), myBall = averageBall(mine?.strokes ?? [])
-        return Card("All numbers", subtitle: "Averages. " + (mine.map { "You: \(Format.count($0.strokes.count, "stroke")). " } ?? "") + "\(model.name): \(Format.count(their.count, "stroke")).") {
+        let seen = mine.flatMap { store.hasVideo($0.record.id) ? $0 : nil }
+        let shows = Dictionary(uniqueKeysWithValues: scored.compactMap { r in show(r, seen.map { ($0.record, $0.report) }, videos).map { (r.key, $0) } })
+        return Card("All numbers", subtitle: "Averages. " + (mine.map { "You: \(Format.count($0.strokes.count, "stroke")). " } ?? "") + "\(model.name): \(Format.count(their.count, "stroke"))."
+                    + (shows.isEmpty ? "" : " \(tapVerb) a line with a pink circle to see it on \(seen == nil ? "the body" : "both bodies").")) {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 9) {
                 GridRow {
                     Text("")
-                    if mine != nil { Text("You").frame(maxWidth: .infinity, alignment: .leading) }
-                    HStack(spacing: 5) { ModelMark().frame(width: 11, height: 11); Text(model.name) }.frame(maxWidth: .infinity, alignment: .leading)
+                    if mine != nil { Text("You").frame(maxWidth: column, alignment: .leading) }
+                    HStack(spacing: 5) { ModelMark().frame(width: 11, height: 11); Text(model.name).lineLimit(1).minimumScaleFactor(0.8) }.frame(maxWidth: column, alignment: .leading)
                 }
                 .font(.subheadline.weight(.semibold))
                 if ball != nil || myBall != nil {
-                    line("Ball speed", nil, mine == nil ? nil : myBall ?? "–", ball ?? "–")
+                    line("Ball speed", nil, mine == nil ? nil : myBall ?? "–", ball ?? "–", hasDots: !shows.isEmpty)
                 }
                 ForEach(scored) { r in
                     let height = mine?.report.heightMeters ?? model.report.heightMeters
                     line(r.key.displayName, (r.mine ?? r.theirs)?.idealText(height: height, speed: unit).map { "Target \($0)" },
                          mine == nil ? nil : r.mine?.text(height: height, speed: unit) ?? "–", r.theirs?.text(height: model.report.heightMeters, speed: unit) ?? "–",
-                         r.mine.map { ($0.score, $0.isOnTarget(height: height, speed: unit)) })
+                         r.mine.map { ($0.score, $0.isOnTarget(height: height, speed: unit)) }, show: shows[r.key], hasDots: !shows.isEmpty)
                 }
             }
             Text("Lengths are measured against each player’s own height. A dash means the camera could not see it.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    /// What a click on a line does: both strokes side by side, or without a video of the player's own, the role model's video. Nil
+    /// if there is nothing to see.
+    private func show(_ row: ModelComparison.Row, _ mine: (record: SessionRecord, report: AnalysisReport)?, _ theirs: [(record: SessionRecord, report: AnalysisReport)]) -> (() -> Void)? {
+        if let mine { return examples(row, mine, theirs).map { pair in { compare(row.key, pair.you, pair.they) } } }
+        guard let average = row.theirs?.value, let they = example(row.key, near: average, in: theirs) else { return nil }
+        return {
+            store.requestedSight = BodyMark(stroke: they.stroke.id, key: row.key)
+            store.open(they.record.id, tab: type == .serve ? .serve : .strokes)
         }
     }
 
@@ -337,22 +429,32 @@ private struct Lesson: View {
         return (known.contains { $0.ballSpeedIsRough == true } ? "≈ " : "") + unit.format(mean) + (known.count < strokes.count ? " (\(known.count) of \(strokes.count))" : "")
     }
 
-    @ViewBuilder private func line(_ name: String, _ note: String?, _ mine: String?, _ theirs: String, _ mark: (score: Double?, isOnTarget: Bool?)? = nil) -> some View {
+    /// The numbers are short: on a phone the names get the room.
+    private var column: CGFloat { isNarrow ? 88 : .infinity }
+
+    /// - Parameter show: shows it on the body; nil = there is nothing to see.
+    @ViewBuilder private func line(_ name: String, _ note: String?, _ mine: String?, _ theirs: String, _ mark: (score: Double?, isOnTarget: Bool?)? = nil, show: (() -> Void)? = nil, hasDots: Bool) -> some View {
         Divider()
         GridRow(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.callout)
-                if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
+            Group {
+                if let show {
+                    Button(action: show) { MeasureName(name: name, note: note, canShow: true) }.buttonStyle(.plain).findable("number \(name)").help("Show it on the body")
+                } else { MeasureName(name: name, note: note, canShow: false, hasDots: hasDots) }
             }
-            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: 280, alignment: .leading)
             if let mine {
                 HStack(spacing: 6) {
                     if let mark { CheckIcon(score: mark.score, isOnTarget: mark.isOnTarget).font(.callout) }
-                    Text(mine).font(.callout).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                    Text(mine).font(.callout).monospacedDigit().lineLimit(isNarrow ? 2 : 1).minimumScaleFactor(0.8)
                 }
+                .frame(maxWidth: column, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { show?() }
             }
-            Text(theirs).font(.callout.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+            Text(theirs).font(.callout.weight(.semibold)).monospacedDigit().lineLimit(isNarrow ? 2 : 1).minimumScaleFactor(0.8)
+                .frame(maxWidth: column, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { show?() }
         }
     }
 }
@@ -360,21 +462,29 @@ private struct Lesson: View {
 /// A picture of a stroke with the name of who plays it.
 struct TaggedStill: View {
     let tag: String
+    /// The player, not the one to learn from.
+    var isYours = false
     let report: AnalysisReport
     let videoURL: URL
     let stroke: StrokeResult
     let time: Double
+    /// A measurement to show on the body, in the picture in which it was made.
+    var mark: MetricKey?
 
     var body: some View {
-        StrokeStill(report: report, videoURL: videoURL, stroke: stroke, time: time)
-            .overlay(alignment: .bottomLeading) {
-                Text(tag).font(.caption2.weight(.semibold)).foregroundStyle(tag == "You" ? .black : .white).lineLimit(1)
-                    .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(Capsule().fill(tag == "You" ? AnyShapeStyle(Theme.ball) : AnyShapeStyle(Theme.court)))
-                    .padding(6)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(tag), \(Format.clock(time))")
+        let still = StrokeStill(report: report, videoURL: videoURL, stroke: stroke, time: time, mark: mark)
+        Group {
+            // Where something is marked on the body, nothing may lie on top of it.
+            if mark != nil { VStack(alignment: .leading, spacing: 5) { still; label } } else { still.overlay(alignment: .bottomLeading) { label.padding(6) } }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(tag), \(Format.clock(time))")
+    }
+
+    private var label: some View {
+        Text(tag).font(.caption2.weight(.semibold)).foregroundStyle(isYours ? .black : .white).lineLimit(1)
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(Capsule().fill(isYours ? AnyShapeStyle(Theme.ball) : AnyShapeStyle(Theme.court)))
     }
 }
 
@@ -386,7 +496,7 @@ struct LearnTeaser: View {
     var body: some View {
         if let name = store.models.first?.roleModel?.name, let model = [StrokeType.forehand, .serve, .backhand].lazy.compactMap({ store.model(for: $0, view: .sideBack, name: name) }).first {
             VStack(alignment: .leading, spacing: 12) {
-                SectionTitle("Learn from \(name)", note: "A few minutes of film in slow motion, measured like your own videos.")
+                SectionTitle("Learn from \(name)", note: "A few minutes of film in slow motion, stroke by stroke, and next to your own.")
                 Button { store.selection = .learn } label: {
                     HStack(spacing: 10) {
                         ForEach(model.stroke.keyMoments.filter { $0.kind != .start }.prefix(isNarrow ? 3 : 5)) { m in

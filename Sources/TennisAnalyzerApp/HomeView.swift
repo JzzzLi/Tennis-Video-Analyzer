@@ -36,6 +36,9 @@ struct HomeView: View {
         if let r = store.rereading {
             Notice("The app now finds more in your videos, so it is reading \(r.all == 1 ? "your earlier one again." : "your earlier ones again: number \(r.done + 1) of \(r.all).") Your settings and corrections are kept.",
                    symbol: "arrow.triangle.2.circlepath") { ProgressView().controlSize(.small) }
+        } else if let e = store.evaluating {
+            Notice("The app now measures more, and more exactly, so it is taking a closer look at \(e.all == 1 ? "your earlier video." : "your earlier videos: number \(e.done + 1) of \(e.all).") This can take some minutes; you can go on using it. Your settings and corrections are kept.",
+                   symbol: "arrow.triangle.2.circlepath") { ProgressView().controlSize(.small) }
         } else if store.rereadCount + store.updatedCount > 0 {
             let read = store.rereadCount, updated = store.updatedCount
             Notice((read > 0 ? "\(read == 1 ? "One earlier video was" : "\(read) earlier videos were") read again" : "\(updated == 1 ? "One earlier session was" : "\(updated) earlier sessions were") evaluated again")
@@ -248,6 +251,7 @@ extension SessionRecord {
     /// One line about what is in it.
     func subtitle(_ progress: AnalysisProgress?, marksExample: Bool = true) -> String {
         switch status {
+        case .review: return "Review rallies"
         case .analyzing: return progress.map { "\($0.stage), \(Format.percent($0.fraction))" } ?? "Waiting…"
         case .failed: return errorMessage ?? "Didn't work"
         case .ready:

@@ -11,31 +11,38 @@
   "strokes": [
     {
       "time": 2.127,
-      "type": "backhand"
+      "type": "backhand",
+      "turn": { "time": 1.71, "shoulders": 110, "hips": 98 }
     },
     {
       "time": 4.713,
-      "type": "backhand"
+      "type": "backhand",
+      "turn": { "time": 4.33, "shoulders": 114, "hips": 88 }
     },
     {
       "time": 7.466,
-      "type": "forehand"
+      "type": "forehand",
+      "turn": { "time": 6.97, "shoulders": 110, "hips": 98 }
     },
     {
       "time": 9.857,
-      "type": "backhand"
+      "type": "backhand",
+      "turn": { "time": 9.57, "shoulders": 105, "hips": 78 }
     },
     {
       "time": 12.763,
-      "type": "backhand"
+      "type": "backhand",
+      "turn": { "time": 12.47, "shoulders": 100, "hips": 76 }
     },
     {
       "time": 15.374,
-      "type": "forehand"
+      "type": "forehand",
+      "turn": { "time": 14.83, "shoulders": 105, "hips": 93 }
     },
     {
       "time": 17.809,
-      "type": "backhand"
+      "type": "backhand",
+      "turn": { "time": 17.52, "shoulders": 98, "hips": 84 }
     }
   ],
   "court": {

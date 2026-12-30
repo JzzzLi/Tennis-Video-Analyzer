@@ -60,12 +60,13 @@ public struct ModelComparison: Sendable {
     }
 
     /// A measurement averaged over strokes of the same kind, and scored like a single one. Nil if the camera hardly showed it.
-    public static func average(_ key: MetricKey, of strokes: [StrokeResult]) -> Metric? {
-        let all = strokes.compactMap { $0.metric(key) }.filter { $0.reliability >= 0.4 && $0.value.isFinite }
+    /// - Parameter least: how trustworthy it has to be; nil = as usual.
+    public static func average(_ key: MetricKey, of strokes: [StrokeResult], least: Double? = nil) -> Metric? {
+        // The angle between shoulders and hips is uncertain in a single stroke, but not that much on average.
+        let least = least ?? (key == .hipShoulderSeparation ? 0.2 : 0.4)
+        let all = strokes.compactMap { $0.metric(key) }.filter { $0.reliability >= least && $0.value.isFinite }
         guard let first = strokes.first, let best = all.max(by: { $0.reliability < $1.reliability }) else { return nil }
-        // With three or more, a single wrong one doesn't count.
-        let total = all.reduce(0) { $0 + $1.reliability }, mean = all.reduce(0) { $0 + $1.value * $1.reliability } / max(1e-9, total)
-        let value = all.count >= 3 ? Stats.median(all.map(\.value)) ?? mean : mean
+        let value = middle(all)
         var out = Metric(key: key, value: value, reliability: best.reliability, idealLow: best.idealLow, idealHigh: best.idealHigh)
         if let rubric = QualityScorer.rubric(key, for: first.type) {
             let score = QualityScorer.score(value, rubric)
@@ -73,6 +74,12 @@ public struct ModelComparison: Sendable {
             if score < 70 { out.tip = value < rubric.ideal.lowerBound ? rubric.tipLow : rubric.tipHigh }
         }
         return out
+    }
+
+    /// The average as it is told everywhere: with three or more, a single wrong one doesn't count.
+    static func middle(_ all: [Metric]) -> Double {
+        let total = all.reduce(0) { $0 + $1.reliability }, mean = all.reduce(0) { $0 + $1.value * $1.reliability } / max(1e-9, total)
+        return all.count >= 3 ? Stats.median(all.map(\.value)) ?? mean : mean
     }
 
     private static func width(of r: QualityScorer.Rubric) -> Double {

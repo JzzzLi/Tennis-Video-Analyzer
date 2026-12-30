@@ -10,67 +10,76 @@
 		7E2215000000000000000009 /* TennisKit in Frameworks */ = {isa = PBXBuildFile; productRef = 7E2215000000000000000008 /* TennisKit */; };
 		7E221500000000000000000B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000000A /* Assets.xcassets */; };
 		7E2215000000000000000017 /* Reference in Resources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000016 /* Reference */; };
-		7E221500000000000000012C /* CompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000064 /* CompareView.swift */; };
-		7E221500000000000000012D /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000065 /* ContentView.swift */; };
-		7E221500000000000000012E /* CourtViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000066 /* CourtViews.swift */; };
-		7E221500000000000000012F /* FilmViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000067 /* FilmViews.swift */; };
-		7E2215000000000000000130 /* FilmingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000068 /* FilmingViews.swift */; };
-		7E2215000000000000000131 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000069 /* HomeView.swift */; };
-		7E2215000000000000000132 /* Illustrations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006A /* Illustrations.swift */; };
-		7E2215000000000000000133 /* LearnView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006B /* LearnView.swift */; };
-		7E2215000000000000000134 /* MovementTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006C /* MovementTab.swift */; };
-		7E2215000000000000000135 /* OverviewTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006D /* OverviewTab.swift */; };
-		7E2215000000000000000136 /* PlayerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006E /* PlayerViews.swift */; };
-		7E2215000000000000000137 /* ProgressOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006F /* ProgressOverviewView.swift */; };
-		7E2215000000000000000138 /* ServeTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000070 /* ServeTab.swift */; };
-		7E2215000000000000000139 /* SessionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000071 /* SessionDetailView.swift */; };
-		7E221500000000000000013A /* SessionListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000072 /* SessionListView.swift */; };
-		7E221500000000000000013B /* SessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000073 /* SessionStore.swift */; };
-		7E221500000000000000013C /* SetupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000074 /* SetupViews.swift */; };
-		7E221500000000000000013D /* ShareViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000075 /* ShareViews.swift */; };
-		7E221500000000000000013E /* ShotViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000076 /* ShotViews.swift */; };
-		7E221500000000000000013F /* Snapshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000077 /* Snapshots.swift */; };
-		7E2215000000000000000140 /* SpeedTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000078 /* SpeedTab.swift */; };
-		7E2215000000000000000141 /* Stills.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000079 /* Stills.swift */; };
-		7E2215000000000000000142 /* StorageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000007A /* StorageView.swift */; };
-		7E2215000000000000000143 /* StrokeBreakdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000007B /* StrokeBreakdown.swift */; };
-		7E2215000000000000000144 /* StrokesTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000007C /* StrokesTab.swift */; };
-		7E2215000000000000000145 /* TennisAnalyzerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000007D /* TennisAnalyzerApp.swift */; };
-		7E2215000000000000000146 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000007E /* Theme.swift */; };
+		7E221500000000000000012C /* ChecksCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000064 /* ChecksCard.swift */; };
+		7E221500000000000000012D /* CompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000065 /* CompareView.swift */; };
+		7E221500000000000000012E /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000066 /* ContentView.swift */; };
+		7E221500000000000000012F /* CourtViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000067 /* CourtViews.swift */; };
+		7E2215000000000000000130 /* FilmViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000068 /* FilmViews.swift */; };
+		7E2215000000000000000131 /* FilmingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000069 /* FilmingViews.swift */; };
+		7E2215000000000000000132 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006A /* HomeView.swift */; };
+		7E2215000000000000000133 /* Illustrations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006B /* Illustrations.swift */; };
+		7E2215000000000000000134 /* LearnView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006C /* LearnView.swift */; };
+		7E2215000000000000000135 /* MatchViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006D /* MatchViews.swift */; };
+		7E2215000000000000000136 /* MovementTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006E /* MovementTab.swift */; };
+		7E2215000000000000000137 /* OverviewTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000006F /* OverviewTab.swift */; };
+		7E2215000000000000000138 /* PlayerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000070 /* PlayerViews.swift */; };
+		7E2215000000000000000139 /* ProgressOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000071 /* ProgressOverviewView.swift */; };
+		7E221500000000000000013A /* RallyEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000072 /* RallyEditor.swift */; };
+		7E221500000000000000013B /* Resizing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000073 /* Resizing.swift */; };
+		7E221500000000000000013C /* ServeTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000074 /* ServeTab.swift */; };
+		7E221500000000000000013D /* SessionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000075 /* SessionDetailView.swift */; };
+		7E221500000000000000013E /* SessionListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000076 /* SessionListView.swift */; };
+		7E221500000000000000013F /* SessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000077 /* SessionStore.swift */; };
+		7E2215000000000000000140 /* SetupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000078 /* SetupViews.swift */; };
+		7E2215000000000000000141 /* ShareViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000079 /* ShareViews.swift */; };
+		7E2215000000000000000142 /* ShotViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000007A /* ShotViews.swift */; };
+		7E2215000000000000000143 /* Snapshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000007B /* Snapshots.swift */; };
+		7E2215000000000000000144 /* SpeedTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000007C /* SpeedTab.swift */; };
+		7E2215000000000000000145 /* Stills.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000007D /* Stills.swift */; };
+		7E2215000000000000000146 /* StorageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000007E /* StorageView.swift */; };
+		7E2215000000000000000147 /* StrokeBreakdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E221500000000000000007F /* StrokeBreakdown.swift */; };
+		7E2215000000000000000148 /* StrokesTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000080 /* StrokesTab.swift */; };
+		7E2215000000000000000149 /* TennisAnalyzerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000081 /* TennisAnalyzerApp.swift */; };
+		7E221500000000000000014A /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2215000000000000000082 /* Theme.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		7E2215000000000000000006 /* Tennis Analyzer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Tennis Analyzer.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		7E221500000000000000000A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		7E221500000000000000000C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		7E2215000000000000000018 /* Version.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Version.xcconfig; sourceTree = "<group>"; };
 		7E2215000000000000000016 /* Reference */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Reference; path = ../Reference; sourceTree = "<group>"; };
-		7E2215000000000000000064 /* CompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareView.swift; sourceTree = "<group>"; };
-		7E2215000000000000000065 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		7E2215000000000000000066 /* CourtViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourtViews.swift; sourceTree = "<group>"; };
-		7E2215000000000000000067 /* FilmViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmViews.swift; sourceTree = "<group>"; };
-		7E2215000000000000000068 /* FilmingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmingViews.swift; sourceTree = "<group>"; };
-		7E2215000000000000000069 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
-		7E221500000000000000006A /* Illustrations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Illustrations.swift; sourceTree = "<group>"; };
-		7E221500000000000000006B /* LearnView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearnView.swift; sourceTree = "<group>"; };
-		7E221500000000000000006C /* MovementTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovementTab.swift; sourceTree = "<group>"; };
-		7E221500000000000000006D /* OverviewTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewTab.swift; sourceTree = "<group>"; };
-		7E221500000000000000006E /* PlayerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerViews.swift; sourceTree = "<group>"; };
-		7E221500000000000000006F /* ProgressOverviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressOverviewView.swift; sourceTree = "<group>"; };
-		7E2215000000000000000070 /* ServeTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServeTab.swift; sourceTree = "<group>"; };
-		7E2215000000000000000071 /* SessionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionDetailView.swift; sourceTree = "<group>"; };
-		7E2215000000000000000072 /* SessionListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionListView.swift; sourceTree = "<group>"; };
-		7E2215000000000000000073 /* SessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStore.swift; sourceTree = "<group>"; };
-		7E2215000000000000000074 /* SetupViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupViews.swift; sourceTree = "<group>"; };
-		7E2215000000000000000075 /* ShareViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViews.swift; sourceTree = "<group>"; };
-		7E2215000000000000000076 /* ShotViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShotViews.swift; sourceTree = "<group>"; };
-		7E2215000000000000000077 /* Snapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Snapshots.swift; sourceTree = "<group>"; };
-		7E2215000000000000000078 /* SpeedTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedTab.swift; sourceTree = "<group>"; };
-		7E2215000000000000000079 /* Stills.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stills.swift; sourceTree = "<group>"; };
-		7E221500000000000000007A /* StorageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageView.swift; sourceTree = "<group>"; };
-		7E221500000000000000007B /* StrokeBreakdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrokeBreakdown.swift; sourceTree = "<group>"; };
-		7E221500000000000000007C /* StrokesTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrokesTab.swift; sourceTree = "<group>"; };
-		7E221500000000000000007D /* TennisAnalyzerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TennisAnalyzerApp.swift; sourceTree = "<group>"; };
-		7E221500000000000000007E /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		7E2215000000000000000064 /* ChecksCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChecksCard.swift; sourceTree = "<group>"; };
+		7E2215000000000000000065 /* CompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareView.swift; sourceTree = "<group>"; };
+		7E2215000000000000000066 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		7E2215000000000000000067 /* CourtViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourtViews.swift; sourceTree = "<group>"; };
+		7E2215000000000000000068 /* FilmViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmViews.swift; sourceTree = "<group>"; };
+		7E2215000000000000000069 /* FilmingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmingViews.swift; sourceTree = "<group>"; };
+		7E221500000000000000006A /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		7E221500000000000000006B /* Illustrations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Illustrations.swift; sourceTree = "<group>"; };
+		7E221500000000000000006C /* LearnView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearnView.swift; sourceTree = "<group>"; };
+		7E221500000000000000006D /* MatchViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchViews.swift; sourceTree = "<group>"; };
+		7E221500000000000000006E /* MovementTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovementTab.swift; sourceTree = "<group>"; };
+		7E221500000000000000006F /* OverviewTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewTab.swift; sourceTree = "<group>"; };
+		7E2215000000000000000070 /* PlayerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerViews.swift; sourceTree = "<group>"; };
+		7E2215000000000000000071 /* ProgressOverviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressOverviewView.swift; sourceTree = "<group>"; };
+		7E2215000000000000000072 /* RallyEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyEditor.swift; sourceTree = "<group>"; };
+		7E2215000000000000000073 /* Resizing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Resizing.swift; sourceTree = "<group>"; };
+		7E2215000000000000000074 /* ServeTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServeTab.swift; sourceTree = "<group>"; };
+		7E2215000000000000000075 /* SessionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionDetailView.swift; sourceTree = "<group>"; };
+		7E2215000000000000000076 /* SessionListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionListView.swift; sourceTree = "<group>"; };
+		7E2215000000000000000077 /* SessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStore.swift; sourceTree = "<group>"; };
+		7E2215000000000000000078 /* SetupViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupViews.swift; sourceTree = "<group>"; };
+		7E2215000000000000000079 /* ShareViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViews.swift; sourceTree = "<group>"; };
+		7E221500000000000000007A /* ShotViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShotViews.swift; sourceTree = "<group>"; };
+		7E221500000000000000007B /* Snapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Snapshots.swift; sourceTree = "<group>"; };
+		7E221500000000000000007C /* SpeedTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedTab.swift; sourceTree = "<group>"; };
+		7E221500000000000000007D /* Stills.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stills.swift; sourceTree = "<group>"; };
+		7E221500000000000000007E /* StorageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageView.swift; sourceTree = "<group>"; };
+		7E221500000000000000007F /* StrokeBreakdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrokeBreakdown.swift; sourceTree = "<group>"; };
+		7E2215000000000000000080 /* StrokesTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrokesTab.swift; sourceTree = "<group>"; };
+		7E2215000000000000000081 /* TennisAnalyzerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TennisAnalyzerApp.swift; sourceTree = "<group>"; };
+		7E2215000000000000000082 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -91,6 +100,7 @@
 				7E2215000000000000000003 /* TennisAnalyzerApp */,
 				7E221500000000000000000A /* Assets.xcassets */,
 				7E221500000000000000000C /* Info.plist */,
+				7E2215000000000000000018 /* Version.xcconfig */,
 				7E2215000000000000000016 /* Reference */,
 				7E2215000000000000000004 /* Products */,
 			);
@@ -99,33 +109,37 @@
 		7E2215000000000000000003 /* TennisAnalyzerApp */ = {
 			isa = PBXGroup;
 			children = (
-				7E2215000000000000000064 /* CompareView.swift */,
-				7E2215000000000000000065 /* ContentView.swift */,
-				7E2215000000000000000066 /* CourtViews.swift */,
-				7E2215000000000000000067 /* FilmViews.swift */,
-				7E2215000000000000000068 /* FilmingViews.swift */,
-				7E2215000000000000000069 /* HomeView.swift */,
-				7E221500000000000000006A /* Illustrations.swift */,
-				7E221500000000000000006B /* LearnView.swift */,
-				7E221500000000000000006C /* MovementTab.swift */,
-				7E221500000000000000006D /* OverviewTab.swift */,
-				7E221500000000000000006E /* PlayerViews.swift */,
-				7E221500000000000000006F /* ProgressOverviewView.swift */,
-				7E2215000000000000000070 /* ServeTab.swift */,
-				7E2215000000000000000071 /* SessionDetailView.swift */,
-				7E2215000000000000000072 /* SessionListView.swift */,
-				7E2215000000000000000073 /* SessionStore.swift */,
-				7E2215000000000000000074 /* SetupViews.swift */,
-				7E2215000000000000000075 /* ShareViews.swift */,
-				7E2215000000000000000076 /* ShotViews.swift */,
-				7E2215000000000000000077 /* Snapshots.swift */,
-				7E2215000000000000000078 /* SpeedTab.swift */,
-				7E2215000000000000000079 /* Stills.swift */,
-				7E221500000000000000007A /* StorageView.swift */,
-				7E221500000000000000007B /* StrokeBreakdown.swift */,
-				7E221500000000000000007C /* StrokesTab.swift */,
-				7E221500000000000000007D /* TennisAnalyzerApp.swift */,
-				7E221500000000000000007E /* Theme.swift */,
+				7E2215000000000000000064 /* ChecksCard.swift */,
+				7E2215000000000000000065 /* CompareView.swift */,
+				7E2215000000000000000066 /* ContentView.swift */,
+				7E2215000000000000000067 /* CourtViews.swift */,
+				7E2215000000000000000068 /* FilmViews.swift */,
+				7E2215000000000000000069 /* FilmingViews.swift */,
+				7E221500000000000000006A /* HomeView.swift */,
+				7E221500000000000000006B /* Illustrations.swift */,
+				7E221500000000000000006C /* LearnView.swift */,
+				7E221500000000000000006D /* MatchViews.swift */,
+				7E221500000000000000006E /* MovementTab.swift */,
+				7E221500000000000000006F /* OverviewTab.swift */,
+				7E2215000000000000000070 /* PlayerViews.swift */,
+				7E2215000000000000000071 /* ProgressOverviewView.swift */,
+				7E2215000000000000000072 /* RallyEditor.swift */,
+				7E2215000000000000000073 /* Resizing.swift */,
+				7E2215000000000000000074 /* ServeTab.swift */,
+				7E2215000000000000000075 /* SessionDetailView.swift */,
+				7E2215000000000000000076 /* SessionListView.swift */,
+				7E2215000000000000000077 /* SessionStore.swift */,
+				7E2215000000000000000078 /* SetupViews.swift */,
+				7E2215000000000000000079 /* ShareViews.swift */,
+				7E221500000000000000007A /* ShotViews.swift */,
+				7E221500000000000000007B /* Snapshots.swift */,
+				7E221500000000000000007C /* SpeedTab.swift */,
+				7E221500000000000000007D /* Stills.swift */,
+				7E221500000000000000007E /* StorageView.swift */,
+				7E221500000000000000007F /* StrokeBreakdown.swift */,
+				7E2215000000000000000080 /* StrokesTab.swift */,
+				7E2215000000000000000081 /* TennisAnalyzerApp.swift */,
+				7E2215000000000000000082 /* Theme.swift */,
 			);
 			name = TennisAnalyzerApp;
 			path = ../Sources/TennisAnalyzerApp;
@@ -215,33 +229,37 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				7E221500000000000000012C /* CompareView.swift in Sources */,
-				7E221500000000000000012D /* ContentView.swift in Sources */,
-				7E221500000000000000012E /* CourtViews.swift in Sources */,
-				7E221500000000000000012F /* FilmViews.swift in Sources */,
-				7E2215000000000000000130 /* FilmingViews.swift in Sources */,
-				7E2215000000000000000131 /* HomeView.swift in Sources */,
-				7E2215000000000000000132 /* Illustrations.swift in Sources */,
-				7E2215000000000000000133 /* LearnView.swift in Sources */,
-				7E2215000000000000000134 /* MovementTab.swift in Sources */,
-				7E2215000000000000000135 /* OverviewTab.swift in Sources */,
-				7E2215000000000000000136 /* PlayerViews.swift in Sources */,
-				7E2215000000000000000137 /* ProgressOverviewView.swift in Sources */,
-				7E2215000000000000000138 /* ServeTab.swift in Sources */,
-				7E2215000000000000000139 /* SessionDetailView.swift in Sources */,
-				7E221500000000000000013A /* SessionListView.swift in Sources */,
-				7E221500000000000000013B /* SessionStore.swift in Sources */,
-				7E221500000000000000013C /* SetupViews.swift in Sources */,
-				7E221500000000000000013D /* ShareViews.swift in Sources */,
-				7E221500000000000000013E /* ShotViews.swift in Sources */,
-				7E221500000000000000013F /* Snapshots.swift in Sources */,
-				7E2215000000000000000140 /* SpeedTab.swift in Sources */,
-				7E2215000000000000000141 /* Stills.swift in Sources */,
-				7E2215000000000000000142 /* StorageView.swift in Sources */,
-				7E2215000000000000000143 /* StrokeBreakdown.swift in Sources */,
-				7E2215000000000000000144 /* StrokesTab.swift in Sources */,
-				7E2215000000000000000145 /* TennisAnalyzerApp.swift in Sources */,
-				7E2215000000000000000146 /* Theme.swift in Sources */,
+				7E221500000000000000012C /* ChecksCard.swift in Sources */,
+				7E221500000000000000012D /* CompareView.swift in Sources */,
+				7E221500000000000000012E /* ContentView.swift in Sources */,
+				7E221500000000000000012F /* CourtViews.swift in Sources */,
+				7E2215000000000000000130 /* FilmViews.swift in Sources */,
+				7E2215000000000000000131 /* FilmingViews.swift in Sources */,
+				7E2215000000000000000132 /* HomeView.swift in Sources */,
+				7E2215000000000000000133 /* Illustrations.swift in Sources */,
+				7E2215000000000000000134 /* LearnView.swift in Sources */,
+				7E2215000000000000000135 /* MatchViews.swift in Sources */,
+				7E2215000000000000000136 /* MovementTab.swift in Sources */,
+				7E2215000000000000000137 /* OverviewTab.swift in Sources */,
+				7E2215000000000000000138 /* PlayerViews.swift in Sources */,
+				7E2215000000000000000139 /* ProgressOverviewView.swift in Sources */,
+				7E221500000000000000013A /* RallyEditor.swift in Sources */,
+				7E221500000000000000013B /* Resizing.swift in Sources */,
+				7E221500000000000000013C /* ServeTab.swift in Sources */,
+				7E221500000000000000013D /* SessionDetailView.swift in Sources */,
+				7E221500000000000000013E /* SessionListView.swift in Sources */,
+				7E221500000000000000013F /* SessionStore.swift in Sources */,
+				7E2215000000000000000140 /* SetupViews.swift in Sources */,
+				7E2215000000000000000141 /* ShareViews.swift in Sources */,
+				7E2215000000000000000142 /* ShotViews.swift in Sources */,
+				7E2215000000000000000143 /* Snapshots.swift in Sources */,
+				7E2215000000000000000144 /* SpeedTab.swift in Sources */,
+				7E2215000000000000000145 /* Stills.swift in Sources */,
+				7E2215000000000000000146 /* StorageView.swift in Sources */,
+				7E2215000000000000000147 /* StrokeBreakdown.swift in Sources */,
+				7E2215000000000000000148 /* StrokesTab.swift in Sources */,
+				7E2215000000000000000149 /* TennisAnalyzerApp.swift in Sources */,
+				7E221500000000000000014A /* Theme.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -304,12 +322,12 @@
 		};
 		7E2215000000000000000014 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E2215000000000000000018 /* Version.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Tennis Analyzer";
@@ -328,7 +346,6 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = local.tennisanalyzer.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
@@ -336,12 +353,12 @@
 		};
 		7E2215000000000000000015 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E2215000000000000000018 /* Version.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Tennis Analyzer";
@@ -360,7 +377,6 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = local.tennisanalyzer.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};

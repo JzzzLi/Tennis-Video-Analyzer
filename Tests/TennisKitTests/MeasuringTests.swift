@@ -151,4 +151,35 @@ import Testing
             if let v = found.metric(.shoulderTurn)?.value { #expect(v > turn - 20, "\(truth.type) at \(truth.contactTime): \(v) instead of \(turn)") }
         }
     }
+    /// On a back that is turned to a camera at the side both shoulders are often found near its middle, and seem to face the net.
+    /// Then nothing is said about how far they turned, or about what is right, but not that they hardly did.
+    @Test("A back turned to the camera doesn't count as shoulders that weren't turned", arguments: [Vec3(6, 1.8, -6), Vec3(8, 1.6, -3)], [0.0, 0.2, 0.4])
+    func shouldersOnTheBack(place: Vec3, width: Double) throws {
+        var scenario = SyntheticScenario.demoRally(view: .side)
+        scenario.imageWidth = 1920; scenario.imageHeight = 1080
+        let player = SyntheticPlayer(scenario: scenario, camera: FilmingTests.simulated(place.x, place.y, place.z), baseYaw: 0, basePosition: .zero, isOpponent: false)
+        var scan = SyntheticScan.make(player: player, court: true)
+        func backIsSeen(_ t: Double) -> Bool {
+            let pose = player.pose(at: t), chest = (pose[.rightShoulder] - pose[.leftShoulder]).cross(Vec3(0, 1, 0)).normalized
+            return chest.dot((player.camera.position - pose[.neck]).normalized) < -0.5
+        }
+        for f in scan.people.indices where backIsSeen(scan.times[f]) {
+            for i in scan.people[f].indices {
+                let p = scan.people[f][i]
+                guard let l = p[.leftShoulder], let r = p[.rightShoulder], let a = p[.leftHip], let b = p[.rightHip] else { continue }
+                let middle = Vec2.midpoint(l, r), hips = Vec2.midpoint(a, b), side = (r - l) * (0.5 * BodyModel.hipToTorso / BodyModel.shoulderToTorso)
+                scan.people[f][i].points[Joint.leftShoulder.rawValue] = .lerp(middle, l, width)
+                scan.people[f][i].points[Joint.rightShoulder.rawValue] = .lerp(middle, r, width)
+                // This player turns the hips as far as the shoulders.
+                scan.people[f][i].points[Joint.leftHip.rawValue] = hips - side
+                scan.people[f][i].points[Joint.rightHip.rawValue] = hips + side
+            }
+        }
+        let report = try AnalysisPipeline.analyze(scan: scan, settings: PlayerReturnTests.settings(player))
+        for truth in scenario.strokes where truth.type.isGroundstroke {
+            let turn = try #require(SyntheticAnalysisTests.match(truth, in: report)).metric(.shoulderTurn)?.value
+            let real = 35 + 55 * truth.quality + 10
+            if truth.type == .backhand { #expect(turn == nil || turn! > real - 20, "backhand at \(truth.contactTime): \(turn ?? .nan)° instead of \(real)°") }
+        }
+    }
 }

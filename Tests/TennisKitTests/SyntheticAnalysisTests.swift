@@ -53,13 +53,16 @@ struct SyntheticAnalysisTests {
     @Test("Rally: trunk turn matches the truth", arguments: [CameraView.back, .side])
     func trunkTurn(view: CameraView) throws {
         let (player, report) = try Self.analyze(.demoRally(view: view))
+        var off: [Double] = []
         for s in player.scenario.strokes where s.type.isGroundstroke {
             let r = try #require(Self.match(s, in: report))
             let truth = 35 + 55 * s.quality + (s.type == .backhand ? 10 : 0)
             // Square to the camera a turn often can't be told, and is then left out.
             guard let measured = r.metric(.shoulderTurn)?.value else { #expect(view == .side, "stroke at \(s.contactTime)"); continue }
-            #expect(abs(measured - truth) < (view == .side ? 15 : 12), "stroke at \(s.contactTime): \(measured)° vs \(truth)°")
+            #expect(abs(measured - truth) < 20, "stroke at \(s.contactTime): \(measured)° vs \(truth)°")
+            off.append(abs(measured - truth))
         }
+        #expect(off.reduce(0, +) < 10 * Double(off.count), "\(off)")
     }
 
     @Test("Rally: hand speed within 30% of the 3D truth", arguments: [CameraView.back, .side])

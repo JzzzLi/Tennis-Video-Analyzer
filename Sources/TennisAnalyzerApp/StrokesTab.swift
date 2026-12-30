@@ -33,7 +33,8 @@ struct StrokesTab: View {
                 StrokeHeader(report: report, stroke: stroke)
                 ShotCard(report: report, stroke: stroke)
                 if !session.isModel { FocusCard(report: report, points: QualityScorer.focusPoints(of: stroke, limit: 3), isAverage: false) }
-                ForEach(stroke.keyMoments.filter { $0.kind != .start || stroke.metric(.splitStep) != nil }) { MomentCard(report: report, stroke: stroke, moment: $0) }
+                MarkHint()
+                ForEach(stroke.keyMoments.filter { $0.kind != .start || stroke.metric(.splitStep) != nil || stroke.unmeasured?.contains { $0.key == .splitStep } == true }) { MomentCard(report: report, stroke: stroke, moment: $0) }
                 MeasuredNote(report: report, stroke: stroke)
             }
         }
@@ -118,14 +119,6 @@ struct StrokeRow<Tag: View>: View {
     }
 }
 
-/// Moves something smoothly; at once on development screenshots, where no animation runs.
-@MainActor private func glide(_ move: () -> Void) {
-    #if DEBUG
-    if Snapshots.folder != nil { return move() }
-    #endif
-    withAnimation { move() }
-}
-
 /// How far a row has been moved. An object of its own, so that moving it doesn't draw all of its strokes again.
 @Observable private final class RowPlace {
     /// The strokes, as seen from the part of them that shows.
@@ -200,7 +193,14 @@ struct StrokeTag: View {
     var body: some View {
         let speed = stroke.ballSpeedText(unit)
         HStack(spacing: isSmall ? 6 : 8) {
-            ScoreBadge(score: stroke.score, size: isSmall ? 28 : 34)
+            ScoreBadge(score: stroke.categoryScores.isEmpty ? nil : stroke.score, size: isSmall ? 28 : 34)
+                .overlay(alignment: .bottomTrailing) {
+                    if let note = stroke.scoreNote {
+                        Image(systemName: "info.circle.fill").font(.caption)
+                            .foregroundStyle(Theme.court).background(Theme.surface, in: Circle())
+                            .offset(x: 3, y: 2).help(note).accessibilityLabel(note)
+                    }
+                }
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 4) {
                     Circle().fill(Theme.color(for: stroke.type)).frame(width: 7, height: 7)

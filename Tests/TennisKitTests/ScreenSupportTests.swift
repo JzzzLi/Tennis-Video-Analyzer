@@ -178,4 +178,40 @@ import Testing
         }
         #expect(ServeSummary(old.strokes)?.serves.count == report.strokes.count)
     }
+
+    /// The caption of a clip begins at the player's side, wherever that is in the picture.
+    @Test("The caption on a picture is never cut off", arguments: [(60.0, 100.0, 18.0), (330, 100, 18), (-30, 8, 18), (390, 299, 18), (200, 150, 60)])
+    func captionStaysInside(x: Double, y: Double, size: Double) throws {
+        /// White is the text, half black the ground it stands on; the picture is green.
+        func picture(at p: CGPoint, _ size: Double, width: Int) throws -> (white: Int, ground: CGRect) {
+            let height = 300, ctx = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 4 * width, space: CGColorSpaceCreateDeviceRGB(),
+                                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.setFillColor(CGColor(red: 0, green: 1, blue: 0, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            ctx.translateBy(x: 0, y: CGFloat(height)); ctx.scaleBy(x: 1, y: -1)
+            OverlayRenderer.drawLabel(ctx, text: "Serve  99/100  155 km/h", at: p, fontSize: size, inside: CGRect(x: 0, y: 0, width: width, height: height))
+            let bytes = try #require(ctx.data).assumingMemoryBound(to: UInt8.self)
+            var white = 0, ground = CGRect.null
+            for row in 0..<height {
+                for column in 0..<width {
+                    let red = bytes[4 * (row * width + column)], green = bytes[4 * (row * width + column) + 1]
+                    if red > 200 { white += 1 }
+                    if red > 200 || green < 200 { ground = ground.union(CGRect(x: column, y: row, width: 1, height: 1)) }
+                }
+            }
+            return (white, ground)
+        }
+        let seen = try picture(at: CGPoint(x: x, y: y), size, width: 400)
+        // With room on all sides, at the size that fits.
+        #expect(seen.ground.minX >= 1 && seen.ground.minY >= 1 && seen.ground.maxX <= 399 && seen.ground.maxY <= 299, "\(seen.ground)")
+        if size == 18 {
+            let whole = try picture(at: CGPoint(x: 300, y: 150), 18, width: 900)
+            #expect(abs(seen.white - whole.white) <= whole.white / 10, "\(seen.white) of \(whole.white) bright points")
+            #expect(abs(seen.ground.width - whole.ground.width) <= 2)
+            // Where there is room it stays where it is wanted.
+            if x == 60 { #expect(abs(seen.ground.minX - (60 - 0.4 * 18)) <= 1.5) }
+        } else {
+            #expect(seen.ground.width > 300, "smaller than it has to be: \(seen.ground.width)")
+        }
+    }
 }

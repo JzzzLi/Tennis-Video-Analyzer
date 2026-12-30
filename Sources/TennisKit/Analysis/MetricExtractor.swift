@@ -2,19 +2,28 @@ import Foundation
 
 /// Measures the biomechanical quantities of one stroke from the pose time series.
 public enum MetricExtractor {
-    /// A shoulder turn that is large enough on every groundstroke, degrees.
-    private static let fullTurn = 85.0
+    /// An angle that may be further off than this, degrees, tells nothing.
+    private static let tooUncertain = 28.0
+    /// How far a turn may well be off that somebody has read from the pictures, degrees.
+    private static let readError = 10.0
 
     /// Measures a stroke, leaving out everything that depends on joints the detector could not see
     /// at that moment (a blurred hand at contact, feet outside the picture): no number is better than
     /// a made-up one.
+    /// - Parameters:
+    ///   - looks: close looks at the player's body (see `BodyLook`), as far as there are any.
+    ///   - read: how far the body turns, as somebody has read it from the pictures. It counts more than what is measured in them.
+    /// - Returns: the values, in which picture each of them can be seen (times of the analysed frames), and why some are missing.
     static func measure(_ w: SwingWindow, type: StrokeType, kin: Kinematics, geometry g: ViewGeometry,
-                        dominant d: Side, heightMeters: Double, court: CourtScene? = nil) -> [MetricKey: Double] {
+                        dominant d: Side, heightMeters: Double, court: CourtScene? = nil, looks: [BodyLook] = [],
+                        read: AnalysisSettings.KnownStroke.Turn? = nil)
+        -> (values: [MetricKey: Double], sights: [MetricKey: Sight], missing: [MetricKey: Unmeasured.Reason]) {
         let fs = kin.sampleRate, c = w.contact
         // On a two-handed backhand one hand often hides the other, but they move together: the one that is seen will do.
         let hitting = clearHand(w, type: type, kin: kin, dominant: d)
-        var v = measureAll(w, type: type, kin: kin, geometry: g, dominant: d, hitting: hitting, heightMeters: heightMeters, court: court)
-        func drop(_ keys: MetricKey...) { for k in keys { v[k] = nil } }
+        var sights: [MetricKey: Sight] = [:], missing: [MetricKey: Unmeasured.Reason] = [:]
+        var v = measureAll(w, type: type, kin: kin, geometry: g, dominant: d, hitting: hitting, heightMeters: heightMeters, court: court, looks: looks, read: read, sights: &sights, missing: &missing)
+        func drop(_ keys: MetricKey...) { for k in keys { v[k] = nil; if missing[k] != .view { missing[k] = .hidden } } }
         let hand = Joint.wrist(hitting)
 
         // A hand hidden behind the body, or a smear in the picture, is guessed: with little confidence, or for a single picture.
@@ -32,7 +41,10 @@ public enum MetricExtractor {
             drop(.handSpeed, .contactHeight, .contactInFront, .armExtension, .backswingSize, .swingLowToHigh)
             // The ball still shows how high the contact was. On serves and smashes the racket adds
             // about 0.27 body heights above the hand; on other strokes it is roughly level with it.
-            if let l = w.launch, l.height.isFinite { v[.contactHeight] = l.height - (type.isOverhead ? 0.27 : 0) }
+            if let l = w.launch, l.height.isFinite {
+                v[.contactHeight] = l.height - (type.isOverhead ? 0.27 : 0)
+                sights[.contactHeight]?.onBall = true
+            }
         }
         if offBall || (type.isOverhead && kin.observed(hand, c...max(c, w.end)) < 0.4) { drop(.swingLowToHigh, .finishHeight, .serveFinishHeight) }
         let swing = w.start...max(w.start, c)
@@ -40,7 +52,12 @@ public enum MetricExtractor {
         if Side.allCases.allSatisfy({ kin.observed(.knee($0), swing) < 0.4 }) { drop(.kneeFlexion) }
         // Measures meant for groundstrokes say nothing about a serve (see `ServeAnalyzer` for those that do).
         if type == .serve { drop(.legLoad, .kneeFlexion, .contactInFront, .backswingSize, .stanceWidth, .headStability, .backswingTime, .serveFinishHeight) }
-        return v
+        return (v, sights, missing)
+    }
+
+    /// The frame in which a value taken from several of them can be seen best: the one whose own value is nearest to it.
+    static func frame(showing value: Double, in frames: [(frame: Int, value: Double)]) -> Int? {
+        frames.min { abs($0.value - value) < abs($1.value - value) }?.frame
     }
 
     /// The hand to look at: the hitting one, or on a two-handed backhand the other one if that is seen much better.
@@ -71,8 +88,11 @@ public enum MetricExtractor {
     }
 
     private static func measureAll(_ w: SwingWindow, type: StrokeType, kin: Kinematics, geometry g: ViewGeometry,
-                                   dominant d: Side, hitting: Side, heightMeters: Double, court: CourtScene?) -> [MetricKey: Double] {
+                                   dominant d: Side, hitting: Side, heightMeters: Double, court: CourtScene?, looks: [BodyLook],
+                                   read: AnalysisSettings.KnownStroke.Turn?, sights: inout [MetricKey: Sight], missing: inout [MetricKey: Unmeasured.Reason]) -> [MetricKey: Double] {
         let view = g.view
+        let arm = hitting == d ? nil : hitting
+        func sight(_ f: Int, from: Int? = nil, arm: Side? = nil) -> Sight { Sight(time: kin.times[f], from: from.map { kin.times[$0] }, arm: arm) }
         let fs = kin.sampleRate
         let n = kin.frameCount
         let nd = d.opposite
@@ -89,12 +109,16 @@ public enum MetricExtractor {
         let around = clampF(c - Int(0.05 * fs))...clampF(c + Int(0.05 * fs))
         if let peak = around.compactMap({ kin.wristSpeed(hitting, relative: false).at($0) }).filter({ $0.isFinite }).max() {
             v[.handSpeed] = peak * heightMeters / planeFraction(type: type, geometry: g, dominant: d)
+            sights[.handSpeed] = sight(c, arm: arm)
         }
 
         // ---- Heights (camera-angle robust).
         if let h = kin.height(.wrist(hitting), c) { v[.contactHeight] = h }
         if let e = armExtension(kin, hitting, c) { v[.armExtension] = e }
+        else if [Joint.shoulder(hitting), .elbow(hitting), .wrist(hitting)].allSatisfy({ kin.series.point($0, c) != nil }) { missing[.armExtension] = .unsure }
         if !kin.trunkTilt.at(c).isNaN { v[.trunkTilt] = abs(kin.trunkTilt[c]) }
+        for key in [MetricKey.contactHeight, .armExtension, .contactInFront] { sights[key] = sight(c, arm: arm) }
+        for key in [MetricKey.trunkTilt, .headStability] { sights[key] = sight(c) }
         // Head movement over ±0.1 s around contact (landmarks compared pairwise, so a landmark
         // appearing or disappearing as the head turns does not look like movement). A running player
         // takes the head along, which does no harm.
@@ -106,79 +130,104 @@ public enum MetricExtractor {
         }
 
         // Contact in front of the body (only measurable side-on, where "forward" is across the image).
+        if g.squareness > 0.5 { missing[.contactInFront] = .view }
         if g.squareness <= 0.5, let wc = kin.series.point(.wrist(hitting), c), let wb = kin.series.point(.wrist(hitting), w.backswingEnd),
            let rc = kin.series.point(.root, c), kin.heightPx[c] > 1 {
             let forward = g.facing != 0 ? g.facing : ((wc.x - wb.x) >= 0 ? 1.0 : -1.0)
             v[.contactInFront] = (wc.x - rc.x) * forward / kin.heightPx[c]
         }
 
-        if let size = StrokeClassifier.backswingSize(w, kin: kin, side: hitting) { v[.backswingSize] = size }
+        if let (size, furthest) = StrokeClassifier.backswing(w, kin: kin, side: hitting) {
+            v[.backswingSize] = size
+            sights[.backswingSize] = sight(furthest, from: c, arm: arm)
+        }
 
         if type.isOverhead {
-            measureOverhead(w, kin: kin, dominant: d, into: &v)
+            measureOverhead(w, kin: kin, dominant: d, into: &v, sights: &sights)
             return v
         }
 
         // ---- Preparation: rotation, leg load, knee bend.
         // The turn is towards the hitting side on forehands, the other way on backhands.
         let turnDirection = ((type == .backhand || type == .backhandVolley) ? -1.0 : 1.0) * d.sign
-        let from = clampF(min(w.start, w.backswingEnd - Int(0.6 * fs))), to = max(from, clampF(max(w.backswingEnd + Int(0.05 * fs), c - Int(0.1 * fs))))
-        let whole = clampF(min(from, c - Int(1.4 * fs)))...max(to, clampF(c + Int(0.3 * fs)))
-        if let turn = TrunkTurn(kin, frames: whole, contact: c, type: type, direction: turnDirection, bearing: g.bearing) {
-            // As far as they are turned for a tenth of a second: a single bad picture must not count.
-            let order = (from...to).sorted { turn.angle(at: $0) > turn.angle(at: $1) }, top = order.prefix(max(1, Int((0.1 * fs).rounded())))
-            let most = turn.angle(at: top.last!)
-            // Square to the camera the shoulders look about as wide over a large range of angles. If a much larger, full turn
-            // would fit the pictures as well, nothing can be said about one that seems too small.
-            let isClear = most >= fullTurn || turn.cost(ofReaching: max(fullTurn, most + 20), in: from...to) > 8
-            if most > 0, isClear {
-                v[.shoulderTurn] = most
-                if let hips = TrunkTurn(kin, frames: whole, contact: c, type: type, direction: turnDirection, bearing: g.bearing, following: turn),
-                   let there = Stats.median(top.map { hips.angle(at: $0) }) {
-                    v[.hipTurn] = there
-                    if let from = g.bearing(x: kin.series.point(.root, top.last!)?.x ?? .nan),
-                       [most, there].allSatisfy({ abs(sin(Angle.radians($0 - from * turnDirection))) > 0.6 }) { v[.hipShoulderSeparation] = most - there }
-                }
+        func setTurn(_ shoulders: TrunkTurn.Answer, _ hips: TrunkTurn.Answer?, at frame: Int, isRead: Bool? = nil) {
+            func set(_ key: MetricKey, _ value: Double, error: Double) {
+                guard error <= tooUncertain else { missing[key] = .unsure; return }
+                v[key] = value
+                sights[key] = Sight(time: kin.times[frame], error: error, isRead: isRead)
             }
+            set(.shoulderTurn, shoulders.angle, error: shoulders.error)
+            if let hips {
+                set(.hipTurn, hips.angle, error: hips.error)
+                set(.hipShoulderSeparation, shoulders.angle - hips.angle, error: (shoulders.error * shoulders.error + hips.error * hips.error).squareRoot())
+            }
+        }
+        if let read {
+            setTurn(.init(angle: read.shoulders, error: readError), .init(angle: read.hips, error: readError),
+                    at: kin.times.indices.min { abs(kin.times[$0] - read.time) < abs(kin.times[$1] - read.time) } ?? c, isRead: true)
+        } else if let turn = TrunkTurn(kin, contact: c, frames: earliest...latest, type: type, twoHanded: type == .backhand && StrokeClassifier.isTwoHanded(w, kin: kin),
+                                direction: turnDirection, bearing: g.bearing, looks: looks) {
+            setTurn(turn.shoulders, turn.hips, at: turn.frame)
+        } else if c - earliest < Int(0.5 * fs) {
+            for key in [MetricKey.shoulderTurn, .hipTurn, .hipShoulderSeparation] { missing[key] = .tooShort }
         }
         // The knees are bent for the stroke at the end of the backswing. Before it comes the crouch of the split step.
         func isSeen(_ j: Joint, _ f: Int) -> Bool { kin.series.rawConfidence[j.rawValue][f] > 0 }
         let loading = (clampF(c - Int(0.6 * fs))...c).filter { f in kin.legExtension.at(f).isFinite && Side.allCases.contains { isSeen(.ankle($0), f) && isSeen(.knee($0), f) } }
         if Double(loading.count) > 0.3 * fs, let low = loading.min(by: { kin.legExtension[$0] < kin.legExtension[$1] }) {
             v[.legLoad] = max(0, 1 - kin.legExtension[low])
+            sights[.legLoad] = sight(low)
             // The knees while the hips are about that low.
-            if let k = kin.kneeAngle(loading.filter { kin.legExtension[$0] < kin.legExtension[low] + 0.04 }) { v[.kneeFlexion] = k }
-            if let s = stance(low...c, kin: kin, geometry: g, court: court, heightMeters: heightMeters) { v[.stanceWidth] = s }
+            let bent = loading.filter { kin.legExtension[$0] < kin.legExtension[low] + 0.04 }
+            if let k = kin.kneeAngle(bent, seenFrom: view) {
+                v[.kneeFlexion] = k
+                sights[.kneeFlexion] = sight(frame(showing: k, in: bent.compactMap { f in kin.kneeAngle([f], seenFrom: view).map { (f, $0) } }) ?? low)
+            }
+            if let (s, widest) = stance(low...c, kin: kin, geometry: g, court: court, heightMeters: heightMeters) {
+                v[.stanceWidth] = s
+                sights[.stanceWidth] = sight(widest)
+            }
         }
 
         // ---- Follow-through.
         let hand = Joint.wrist(hitting)
-        func clearly(_ range: ClosedRange<Int>) -> [Double] { range.compactMap { kin.series.rawConfidence[hand.rawValue][$0] >= 0.4 ? kin.height(hand, $0) : nil } }
+        func clearly(_ range: ClosedRange<Int>) -> [(frame: Int, value: Double)] {
+            range.compactMap { f in kin.series.rawConfidence[hand.rawValue][f] >= 0.4 ? kin.height(hand, f).map { (f, $0) } : nil }
+        }
         // The hand is highest within half a second after the hit; what is seen only later has come down again.
         let finishes = clearly(c...max(c, clampF(c + Int(0.5 * fs)))), bottoms = clearly(clampF(w.backswingEnd - Int(0.1 * fs))...c)
         let isFinishSeen = 2 * clearly(clampF(c + Int(0.08 * fs))...clampF(c + Int(0.35 * fs))).count >= Int(0.27 * fs)
-        let finishTop = isFinishSeen ? finishes.max() : nil
+        let finishTop = isFinishSeen ? finishes.max { $0.value < $1.value } : nil
         // The lowest point comes shortly before the hit, when the hand is fast and easily lost.
-        let swingBottom = clearly(clampF(c - Int(0.25 * fs))...c).count * 2 > Int(0.25 * fs) ? bottoms.min() : nil
-        if let finishTop, let swingBottom { v[.swingLowToHigh] = finishTop - swingBottom }
-        if let finishTop, let sh = kin.height(.shoulder(d), c) { v[.finishHeight] = finishTop - sh }
+        let swingBottom = clearly(clampF(c - Int(0.25 * fs))...c).count * 2 > Int(0.25 * fs) ? bottoms.min { $0.value < $1.value } : nil
+        if let finishTop, let swingBottom {
+            v[.swingLowToHigh] = finishTop.value - swingBottom.value
+            sights[.swingLowToHigh] = sight(finishTop.frame, from: swingBottom.frame, arm: arm)
+        }
+        if let finishTop, let sh = kin.height(.shoulder(d), c) {
+            v[.finishHeight] = finishTop.value - sh
+            sights[.finishHeight] = sight(finishTop.frame, from: c, arm: arm)
+        }
 
         // Finish across the body: how far the hand gets to the far side (non-hitting side on forehands, hitting side on
         // backhands). Right after the hit it is still on the near side, moves too fast to be seen clearly and disappears
         // behind the head, so only what is really seen later on counts.
         let crossSign = (type == .backhand || type == .backhandVolley) ? -1.0 : 1.0
         let late = clampF(c + Int(0.15 * fs))...clampF(c + Int(0.65 * fs))
-        let across = late.compactMap { f -> Double? in
+        let across = late.compactMap { f -> (frame: Int, value: Double)? in
             guard kin.series.rawConfidence[Joint.wrist(hitting).rawValue][f] > 0, let wr = kin.series.point(.wrist(hitting), f),
                   let neck = kin.series.point(.neck, f), kin.heightPx[f] > 1 else { return nil }
             if view.isEndOn {
                 // From behind, the player's non-hitting side is image-left for a right-hander.
-                return crossSign * (wr.x - neck.x) * (view == .front ? 1 : -1) * d.sign / kin.heightPx[f]
+                return (f, crossSign * (wr.x - neck.x) * (view == .front ? 1 : -1) * d.sign / kin.heightPx[f])
             }
             guard let sd = kin.series.point(.shoulder(d), f), let sn = kin.series.point(.shoulder(nd), f), sn.distance(to: sd) / kin.heightPx[f] > 0.06 else { return nil }
-            return crossSign * (wr - neck).dot((sn - sd).normalized) / kin.heightPx[f]
+            return (f, crossSign * (wr - neck).dot((sn - sd).normalized) / kin.heightPx[f])
         }
-        if across.count >= max(3, Int(0.12 * fs)) { v[.followThroughAcross] = Stats.percentile(across, 85) }
+        if across.count >= max(3, Int(0.12 * fs)), let far = Stats.percentile(across.map(\.value), 85) {
+            v[.followThroughAcross] = far
+            sights[.followThroughAcross] = frame(showing: far, in: across).map { sight($0, arm: arm) }
+        }
         return v
     }
 
@@ -200,27 +249,30 @@ public enum MetricExtractor {
     /// Distance between the feet while both are on the ground, at its widest, body heights. Feet one behind the other look
     /// close together from behind, and feet side by side do so from the side: without the court the picture can show that
     /// a stance is wide, but not that it is narrow. On the court the ground below each foot is known.
-    static func stance(_ range: ClosedRange<Int>, kin: Kinematics, geometry g: ViewGeometry, court: CourtScene?, heightMeters: Double) -> Double? {
-        let apart = range.compactMap { f -> Double? in
+    static func stance(_ range: ClosedRange<Int>, kin: Kinematics, geometry g: ViewGeometry, court: CourtScene?, heightMeters: Double) -> (width: Double, frame: Int)? {
+        let apart = range.compactMap { f -> (frame: Int, value: Double)? in
             guard kin.heightPx[f] > 1, let a = kin.series.point(.leftAnkle, f), let b = kin.series.point(.rightAnkle, f),
                   abs(a.y - b.y) < Kinematics.stepInPicture * kin.heightPx[f] else { return nil }
             let seen = a.distance(to: b) / kin.heightPx[f]
             let feet = [a, b].compactMap { p in court?.camera.ground(at: Vec2(p.x, p.y + BodyModel.ankleHeightRatio * kin.heightPx[f])) }
-            return feet.count == 2 ? max(seen, feet[0].distance(to: feet[1]) / heightMeters) : seen
+            return (f, feet.count == 2 ? max(seen, feet[0].distance(to: feet[1]) / heightMeters) : seen)
         }
-        guard apart.count >= 3, let widest = Stats.percentile(apart, 80) else { return nil }
-        return court != nil || widest >= 0.28 ? widest : nil
+        guard apart.count >= 3, let widest = Stats.percentile(apart.map(\.value), 80), let there = frame(showing: widest, in: apart) else { return nil }
+        return court != nil || widest >= 0.28 ? (widest, there) : nil
     }
 
     /// Serves and smashes: hand height at contact and at the end of the follow-through.
-    private static func measureOverhead(_ w: SwingWindow, kin: Kinematics, dominant d: Side, into v: inout [MetricKey: Double]) {
+    private static func measureOverhead(_ w: SwingWindow, kin: Kinematics, dominant d: Side, into v: inout [MetricKey: Double], sights: inout [MetricKey: Sight]) {
         let fs = kin.sampleRate
         let n = kin.frameCount
         let c = w.contact
         func clampF(_ f: Int) -> Int { min(n - 1, max(0, f)) }
 
         let finishRange = c...clampF(c + Int(0.8 * fs))
-        if let low = finishRange.compactMap({ kin.height(.wrist(d), $0) }).min() { v[.serveFinishHeight] = low }
+        if let low = finishRange.compactMap({ f in kin.height(.wrist(d), f).map { (frame: f, value: $0) } }).min(by: { $0.value < $1.value }) {
+            v[.serveFinishHeight] = low.value
+            sights[.serveFinishHeight] = Sight(time: kin.times[low.frame])
+        }
         if let h0 = kin.height(.wrist(d), c) {
             // Contact height: best value within ±2 frames (contact happens at full reach).
             let near = clampF(c - 2)...clampF(c + 2)

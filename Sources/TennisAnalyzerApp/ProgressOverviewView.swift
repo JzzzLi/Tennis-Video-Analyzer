@@ -81,18 +81,20 @@ struct ProgressOverviewView: View {
         let types = StrokeType.allCases.filter { t in points.contains { $0.type == t } }
         change(sessions)
         Card("Overall score", subtitle: "Average of all strokes in a session") {
-            Chart(sessions) { s in
-                LineMark(x: .value("Session", s.slot), y: .value("Score", s.overallScore ?? 0)).foregroundStyle(Theme.accent).lineStyle(StrokeStyle(lineWidth: 2))
-                PointMark(x: .value("Session", s.slot), y: .value("Score", s.overallScore ?? 0)).foregroundStyle(Theme.accent).symbolSize(60)
-                    .annotation(position: .top, spacing: 4) {
-                        if s.id == sessions.last?.id || s.slot == pointed { Text("\(Int((s.overallScore ?? 0).rounded()))").font(.caption.weight(.semibold)) }
-                    }
-                if s.slot == pointed { RuleMark(x: .value("Session", s.slot)).foregroundStyle(Color.secondary.opacity(0.4)).lineStyle(StrokeStyle(lineWidth: 1)) }
+            AdjustableHeight(.progress, "the chart", usual: 180) { height in
+                Chart(sessions) { s in
+                    LineMark(x: .value("Session", s.slot), y: .value("Score", s.overallScore ?? 0)).foregroundStyle(Theme.accent).lineStyle(StrokeStyle(lineWidth: 2))
+                    PointMark(x: .value("Session", s.slot), y: .value("Score", s.overallScore ?? 0)).foregroundStyle(Theme.accent).symbolSize(60)
+                        .annotation(position: .top, spacing: 4) {
+                            if s.id == sessions.last?.id || s.slot == pointed { Text("\(Int((s.overallScore ?? 0).rounded()))").font(.caption.weight(.semibold)) }
+                        }
+                    if s.slot == pointed { RuleMark(x: .value("Session", s.slot)).foregroundStyle(Color.secondary.opacity(0.4)).lineStyle(StrokeStyle(lineWidth: 1)) }
+                }
+                .sessionAxis(sessions)
+                .chartYScale(domain: 0...100)
+                .chartXSelection(value: $pointed)
+                .frame(height: height)
             }
-            .sessionAxis(sessions)
-            .chartYScale(domain: 0...100)
-            .chartXSelection(value: $pointed)
-            .frame(height: 180)
             caption(sessions)
         }
         Card("By kind of stroke") {
@@ -101,34 +103,38 @@ struct ProgressOverviewView: View {
                 Text("None of these sessions has this measurement.").font(.callout).foregroundStyle(.secondary).frame(height: 200)
             } else {
                 let top = points.map(\.value).max() ?? 1
-                Chart(points) { p in
-                    LineMark(x: .value("Session", p.slot), y: .value(measure.title, p.value), series: .value("Stroke", p.type.rawValue))
-                        .foregroundStyle(Theme.color(for: p.type)).lineStyle(StrokeStyle(lineWidth: 2))
-                    PointMark(x: .value("Session", p.slot), y: .value(measure.title, p.value))
-                        .foregroundStyle(Theme.color(for: p.type)).symbolSize(60)
-                        .annotation(position: .top, spacing: 4) { if p.slot == pointed { Text(measure == .score ? "\(Int(p.value.rounded()))" : String(format: unit == .mps ? "%.1f" : "%.0f", p.value)).font(.caption.weight(.semibold)) } }
+                AdjustableHeight(.progress, "the chart", usual: 210) { height in
+                    Chart(points) { p in
+                        LineMark(x: .value("Session", p.slot), y: .value(measure.title, p.value), series: .value("Stroke", p.type.rawValue))
+                            .foregroundStyle(Theme.color(for: p.type)).lineStyle(StrokeStyle(lineWidth: 2))
+                        PointMark(x: .value("Session", p.slot), y: .value(measure.title, p.value))
+                            .foregroundStyle(Theme.color(for: p.type)).symbolSize(60)
+                            .annotation(position: .top, spacing: 4) { if p.slot == pointed { Text(measure == .score ? "\(Int(p.value.rounded()))" : String(format: unit == .mps ? "%.1f" : "%.0f", p.value)).font(.caption.weight(.semibold)) } }
+                    }
+                    .sessionAxis(sessions)
+                    .chartYScale(domain: 0...(measure == .score ? 100 : top * 1.2))
+                    .chartYAxisLabel(measure == .score ? "" : unit.symbol, position: .topLeading)
+                    .chartXSelection(value: $pointed)
+                    .frame(height: height)
                 }
-                .sessionAxis(sessions)
-                .chartYScale(domain: 0...(measure == .score ? 100 : top * 1.2))
-                .chartYAxisLabel(measure == .score ? "" : unit.symbol, position: .topLeading)
-                .chartXSelection(value: $pointed)
-                .frame(height: 210)
                 TypeLegend(types: types)
                 caption(sessions)
             }
         }
         if sessions.contains(where: { ($0.topSpeed ?? 0) > 0 }) {
             Card("Fastest run") {
-                Chart(sessions.filter { ($0.topSpeed ?? 0) > 0 }) { s in
-                    BarMark(x: .value("Session", s.slot), y: .value("Fastest run", unit.value(s.topSpeed ?? 0)), width: .fixed(min(22, 480 / CGFloat(sessions.count))))
-                        .foregroundStyle(Theme.accent.opacity(pointed == nil || pointed == s.slot ? 1 : 0.45))
-                        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
-                        .annotation(position: .top, spacing: 3) { if s.slot == pointed || s.topSpeed == sessions.compactMap(\.topSpeed).max() { Text(unit.number(s.topSpeed ?? 0)).font(.caption.weight(.semibold)) } }
+                AdjustableHeight(.progress, "the chart", usual: 160) { height in
+                    Chart(sessions.filter { ($0.topSpeed ?? 0) > 0 }) { s in
+                        BarMark(x: .value("Session", s.slot), y: .value("Fastest run", unit.value(s.topSpeed ?? 0)), width: .fixed(min(22, 480 / CGFloat(sessions.count))))
+                            .foregroundStyle(Theme.accent.opacity(pointed == nil || pointed == s.slot ? 1 : 0.45))
+                            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
+                            .annotation(position: .top, spacing: 3) { if s.slot == pointed || s.topSpeed == sessions.compactMap(\.topSpeed).max() { Text(unit.number(s.topSpeed ?? 0)).font(.caption.weight(.semibold)) } }
+                    }
+                    .sessionAxis(sessions)
+                    .chartYAxisLabel(unit.symbol, position: .topLeading)
+                    .chartXSelection(value: $pointed)
+                    .frame(height: height)
                 }
-                .sessionAxis(sessions)
-                .chartYAxisLabel(unit.symbol, position: .topLeading)
-                .chartXSelection(value: $pointed)
-                .frame(height: 160)
                 caption(sessions)
             }
         }

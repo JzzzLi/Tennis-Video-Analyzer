@@ -13,17 +13,23 @@ struct ShareSheet: View {
     @State private var stroke: Int
     @State private var kind: Kind
     @State private var layers: OverlayRenderer.Layers = .all
+    @State private var playSettings = PlayOptions()
+    @State private var includeScoreboard = true
+    @State private var includeAnalysis = false
+    @State private var exportCard: MatchCard?
+    @State private var reviewingScore = false
     @State private var closeUp = true
     @State private var isDrawing = false
     /// The best stroke, for the summary picture.
     @State private var still: CGImage?
 
     enum Kind: String, CaseIterable, Identifiable {
-        case clip, strokes, whole, picture, table, data
+        case clip, play, strokes, whole, picture, table, data
         var id: String { rawValue }
         var title: String {
             switch self {
             case .clip: return "Slow-motion clip"
+            case .play: return "Play only"
             case .strokes: return "Only the strokes"
             case .whole: return "The whole video"
             case .picture: return "Summary picture"
@@ -34,6 +40,7 @@ struct ShareSheet: View {
         var note: String {
             switch self {
             case .clip: return "One stroke, close up, with the analysis drawn in"
+            case .play: return "Keep rallies and sound, skip breaks between points"
             case .strokes: return "All strokes one after the other, without the waiting"
             case .whole: return "With the analysis drawn in, and with its sound"
             case .picture: return "Scores, speeds and what to work on"
@@ -44,37 +51,59 @@ struct ShareSheet: View {
         var symbol: String {
             switch self {
             case .clip: return "slowmo"
-            case .strokes: return "scissors"
+            case .play: return "scissors"
+            case .strokes: return "figure.tennis"
             case .whole: return "film"
             case .picture: return "photo"
             case .table: return "tablecells"
             case .data: return "curlybraces"
             }
         }
-        var isVideo: Bool { self == .clip || self == .strokes || self == .whole }
+        var isVideo: Bool { self == .play || self == .clip || self == .strokes || self == .whole }
     }
 
     /// - Parameter stroke: the stroke to start with.
     init(record: SessionRecord, report: AnalysisReport, stroke: Int?, kind: Kind? = nil) {
         self.record = record
         self.report = report
+        _exportCard = State(initialValue: record.play?.match)
         let chosen = report.strokes.first { $0.id == stroke } ?? report.strokes.max { $0.score < $1.score }
         _stroke = State(initialValue: chosen?.id ?? 0)
-        _kind = State(initialValue: kind ?? (report.strokes.isEmpty ? .whole : .clip))
+        let initial: Kind = record.play != nil && stroke == nil ? .play : (report.strokes.isEmpty ? .whole : .clip)
+        _kind = State(initialValue: kind ?? initial)
     }
 
     private var chosen: StrokeResult? { report.strokes.first { $0.id == stroke } }
-    private var kinds: [Kind] { Kind.allCases.filter { (!report.strokes.isEmpty || $0 == .whole || $0 == .data) && (hasVideo || !$0.isVideo) } }
+    private var kinds: [Kind] {
+        Kind.allCases.filter {
+            let available = !report.strokes.isEmpty || $0 == .whole || $0 == .data ||
+                ($0 == .play && (record.play != nil || report.receiverServes?.isEmpty == false))
+            return available && (hasVideo || !$0.isVideo)
+        }
+    }
     private var hasVideo: Bool { store.hasVideo(record.id) }
+    private var isGame: Bool { record.play?.isGame ?? (playSettings.mode == .game) }
+    // A saved Play only movie is already the exact cut the player reviewed.
+    private var playCut: PlayCut? { kind == .play && record.play == nil ? playSettings.cut(report) : nil }
+
+    private func exportMatch(for cut: PlayCut?) -> MatchTimeline? {
+        guard kind == .play, isGame, includeScoreboard, cut?.parts.isEmpty != true else { return nil }
+        let calls = record.rallyCalls(in: report, cut: cut)
+        return MatchTimeline(card: exportCard ?? .starting(with: calls), report: report, cut: cut, calls: calls)
+    }
 
     var body: some View {
-        NavigationStack {
+        let cut = playCut
+        return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 10)], spacing: 10) {
                         ForEach(kinds) { option($0) }
                     }
-                    if kind.isVideo { videoOptions }
+                    if kind == .play {
+                        if let cut { playOptions(cut) }
+                        if cut?.parts.isEmpty != true { playOverlays(exportMatch(for: cut)) }
+                    } else if kind.isVideo { videoOptions }
                     if kind == .picture {
                         SummaryPicture(record: record, report: report, unit: unit, still: still)
                             .frame(width: SummaryPicture.size.width, height: SummaryPicture.size.height)
@@ -85,16 +114,34 @@ struct ShareSheet: View {
                     }
                 }
                 .padding(20)
+                .sheetColumn()
             }
             .onAppear { if !hasVideo, kind.isVideo { kind = report.strokes.isEmpty ? .data : .picture } }
             .background(Theme.canvas)
             .navigationTitle("Share or Keep")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Create", action: create).disabled(isDrawing || store.exportProgress[record.id] != nil) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Create", action: create)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(isDrawing || store.exportProgress[record.id] != nil || cut?.parts.isEmpty == true)
+                }
             }
         }
-        .sheetSize(width: 560...620, height: 520...660)
+        .sheet(isPresented: $reviewingScore) {
+            let calls = record.rallyCalls(in: report, cut: cut)
+            MatchScorecard(card: exportCard ?? .starting(with: calls), calls: calls, report: report, time: nil, cut: cut) { card, _ in
+                exportCard = card
+            }
+        }
+        .onChange(of: playSettings.pacing) { old, new in
+            guard let draft = exportCard else { return }
+            // Never attach a correction to a different point after a pacing change.
+            let from = PlayCut(report: report, mode: .game, pacing: old).parts
+            let to = PlayCut(report: report, mode: .game, pacing: new).parts
+            if from != to { exportCard = draft.recut(from: from, to: to) }
+        }
+        .sheetSize("share", width: 560...620, height: 520...660)
     }
 
     private func option(_ k: Kind) -> some View {
@@ -116,6 +163,70 @@ struct ShareSheet: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func playOptions(_ cut: PlayCut) -> some View {
+        let total = report.video.duration
+        return Card {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("\(cut.parts.count) \(cut.parts.count == 1 ? "clip" : "clips")").font(.headline)
+                    Spacer()
+                    Text("\(Format.length(total)) → \(Format.length(cut.duration))").monospacedDigit()
+                }
+                Canvas { context, size in
+                    for part in cut.parts {
+                        let scale = size.width / max(0.001, total)
+                        let rect = CGRect(x: part.lowerBound * scale, y: 0, width: max(1, (part.upperBound - part.lowerBound) * scale), height: size.height)
+                        context.fill(Path(rect), with: .color(Theme.accent))
+                    }
+                }
+                .frame(height: 10).background(Theme.hairline).clipShape(Capsule())
+                .accessibilityLabel("Highlighted sections will be kept")
+                PlayOptionsView(options: $playSettings)
+                if cut.parts.isEmpty {
+                    Text(playSettings.noPlay).font(.caption).foregroundStyle(.secondary)
+                } else if total - cut.duration < 0.05 {
+                    Text("No breaks found. Try Tight to keep less time around shots.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func playOverlays(_ match: MatchTimeline?) -> some View {
+        let count = (report.settings.playBreaks?.count ?? 0) + 1
+        return Card {
+            if record.play != nil {
+                HStack {
+                    Label("\(count) \(count == 1 ? "clip" : "clips") · \(isGame ? "Game" : "Training")", systemImage: "scissors")
+                        .font(.headline)
+                    Spacer()
+                    Text(Format.length(report.video.duration)).monospacedDigit()
+                }
+            }
+            if isGame {
+                SettingRow("Include scoreboard") {
+                    Toggle("Include scoreboard", isOn: $includeScoreboard).findable("export scoreboard")
+                }
+                if let match {
+                    HStack {
+                        Button("Review score") { reviewingScore = true }.buttonStyle(.borderless)
+                        Spacer()
+                        Text(match.total.unscored == 0 ? "All rallies accounted for" : "\(match.total.unscored) unscored")
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.callout)
+                }
+                Divider()
+            }
+            SettingRow("Include body analysis") {
+                Toggle("Include body analysis", isOn: $includeAnalysis).findable("export analysis")
+            }
+            if includeAnalysis { switches }
+            Text("Keeps the sound and transitions. Preview the copy before saving. Your session stays unchanged.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .toggleStyle(.switch)
     }
 
     private var videoOptions: some View {
@@ -178,6 +289,23 @@ struct ShareSheet: View {
             var options = OverlayVideoExporter.Options.clip(of: chosen, in: report)
             if !closeUp { options.crop = nil }
             write("\(chosen.type.displayName.lowercased()) \(report.number(of: chosen))", options)
+        case .play:
+            // Read the switches and scorecard at the click, even when the system
+            // has kept an older toolbar action across a sheet update.
+            let cut = playCut
+            guard cut?.parts.isEmpty != true else { return }
+            let board = exportMatch(for: cut).map { match in
+                OverlayVideoExporter.Scoreboard(match: match) { card, score, size in
+                    MatchBoard.exportImage(card: card, score: score, size: size)
+                }
+            }
+            var options = OverlayVideoExporter.Options.playOnly(cut: cut, scoreboard: board, layers: includeAnalysis ? layers : [])
+            options.speedUnit = unit
+            var name = "play only"
+            if board != nil { name += " scoreboard" }
+            if !options.layers.isEmpty { name += " analysis" }
+            store.exportVideo(record.id, named: name, options: options)
+            dismiss()
         case .strokes: write("strokes", .strokesOnly(report.strokes, in: report))
         case .whole: write("analysis", .init())
         case .picture:
@@ -239,7 +367,7 @@ struct ReadyExportView: View {
         }
         .padding(20)
         .background(Theme.canvas)
-        .sheetSize(width: 460...560, height: 520...680)
+        .sheetSize("ready", width: 460...560, height: 520...680)
         .fileExporter(isPresented: $saves, item: file, contentTypes: [file.type], defaultFilename: file.name) { result in
             switch result {
             case .success: isSaved = true
@@ -284,7 +412,7 @@ struct SummaryPicture: View {
     static let stillAspect = stillSize.width / stillSize.height
 
     var body: some View {
-        let focus = QualityScorer.focusPoints(report.strokes, limit: 2), strong = QualityScorer.strongPoints(report.strokes, limit: 1).first
+        let focus = QualityScorer.workPoints(report.strokes, limit: 2), strong = QualityScorer.strongPoints(report.strokes, limit: 1).first
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(record.title).font(.system(size: 28, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7)
@@ -300,7 +428,12 @@ struct SummaryPicture: View {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text("\(Int(report.summary.overallScore.rounded()))").font(.figure(76))
-                        Text("of 100").font(.system(size: 16, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Overall")
+                            if let technique = report.scoreSummary.technique {
+                                Text("Technique \(Int(technique.rounded()))")
+                            }
+                        }.font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.8))
                     }
                     ForEach(report.summary.categoryScores) { c in
                         VStack(alignment: .leading, spacing: 4) {
@@ -326,7 +459,7 @@ struct SummaryPicture: View {
             Spacer(minLength: 14)
             VStack(alignment: .leading, spacing: 9) {
                 if let strong { row("checkmark.circle.fill", "\(strong.type.displayName): \(strong.key.displayName.lowercased()) \(strong.key.format(strong.average, height: report.heightMeters, speed: unit))") }
-                ForEach(focus) { p in row("arrow.up.right.circle.fill", p.tip) }
+                ForEach(focus) { p in row("arrow.up.right.circle.fill", p.times == nil ? p.tip : "\(p.scope): \(p.tip.prefix(1).lowercased() + p.tip.dropFirst())") }
             }
         }
         .foregroundStyle(.white)

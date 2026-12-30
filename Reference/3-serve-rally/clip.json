@@ -14,15 +14,18 @@
     },
     {
       "time": 3.182,
-      "type": "backhand"
+      "type": "backhand",
+      "turn": { "time": 2.76, "shoulders": 107, "hips": 93 }
     },
     {
       "time": 5.62,
-      "type": "forehand"
+      "type": "forehand",
+      "turn": { "time": 5.26, "shoulders": 106, "hips": 90 }
     },
     {
       "time": 8.125,
-      "type": "forehand"
+      "type": "forehand",
+      "turn": { "time": 7.71, "shoulders": 76, "hips": 70 }
     }
   ],
   "court": {

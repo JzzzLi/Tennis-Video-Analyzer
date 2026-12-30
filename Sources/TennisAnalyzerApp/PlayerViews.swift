@@ -13,6 +13,8 @@ final class PlaybackModel {
     var rate: Float = 1 { didSet { if isPlaying, player.currentItem != nil { player.rate = rate } } }
     /// What is drawn over the video.
     var layers: OverlayRenderer.Layers = [.body, .ball, .swing, .flight]
+    /// A measurement shown on the body.
+    var mark: BodyMark?
     /// When set, playback loops over this range (one stroke).
     var loopRange: ClosedRange<Double>?
     /// When set, playing skips everything outside these parts (the waiting between strokes).
@@ -190,6 +192,25 @@ func aspectFitRect(_ size: CGSize, in bounds: CGRect) -> CGRect {
     return CGRect(x: bounds.midX - w / 2, y: bounds.midY - h / 2, width: w, height: h)
 }
 
+/// A measurement of a stroke that is shown on the body.
+struct BodyMark: Equatable {
+    var stroke: Int
+    var key: MetricKey
+}
+
+extension AnalysisReport {
+    /// What to draw of a mark at a moment of the video, and the value if it belongs to this very picture. Joints and angles follow
+    /// the body through the stroke. Distances from one moment to another are true in one picture only, and nothing that belongs to a
+    /// single picture is drawn while the video plays: it would flash by.
+    func highlight(_ mark: BodyMark, at time: Double, isPlaying: Bool, speed: SpeedUnit) -> (highlight: BodyHighlight, text: String?)? {
+        guard let stroke = strokes.first(where: { $0.id == mark.stroke }), range(of: stroke).contains(time), var h = highlight(mark.key, of: stroke, at: time) else { return nil }
+        guard isPlaying else { return (h, h.isMeasured ? stroke.metric(mark.key)?.text(height: heightMeters, speed: speed) : nil) }
+        guard mark.key.followsTheBody else { return nil }
+        h.diagram = nil
+        return (h, nil)
+    }
+}
+
 /// The analysis of the current moment, drawn over the video. A view of its own: it is redrawn for every
 /// frame, and what it depends on has to be read here, outside the drawing closure.
 struct OverlayCanvas: View {
@@ -198,9 +219,16 @@ struct OverlayCanvas: View {
     let layers: OverlayRenderer.Layers
     /// The part of the picture that is shown; nil = all of it.
     var crop: CGRect?
+    var mark: BodyMark?
+    var isPlaying = false
+    /// The picture is shown in a mirror.
+    var isMirrored = false
+    /// Room at the top and at the bottom where other things are written, points.
+    var margin: CGFloat = 0
+    @Environment(\.speedUnit) private var speed
 
     var body: some View {
-        let t = time()
+        let t = time(), marked = mark.flatMap { report.highlight($0, at: t, isPlaying: isPlaying, speed: speed) }
         Canvas { ctx, size in
             let video = report.video.displaySize, part = crop ?? CGRect(origin: .zero, size: video)
             let rect = aspectFitRect(part.size, in: CGRect(origin: .zero, size: size)), k = rect.width / max(1, part.width)
@@ -211,7 +239,10 @@ struct OverlayCanvas: View {
                 cg.translateBy(x: -part.minX, y: -part.minY)
                 let unit = max(1, min(video.width, video.height) / 540)
                 // On a close-up lines are as thick as usual, not enlarged with the picture.
-                OverlayRenderer.draw(cg, report: report, time: t, videoSize: video, layers: layers, scale: crop == nil ? 1 : max(0.35, 0.9 / (k * unit)))
+                let style = OverlayRenderer.MarkStyle(point: 1 / k, visible: part.insetBy(dx: 0, dy: min(margin / k, part.height / 4)), size: OverlayRenderer.MarkStyle.size(for: rect.size),
+                                                      corners: [.topRight, .topLeft, .bottomRight, .bottomLeft], isMirrored: isMirrored)
+                OverlayRenderer.draw(cg, report: report, time: t, videoSize: video, layers: layers, scale: crop == nil ? 1 : max(0.35, 0.9 / (k * unit)), speed: speed,
+                                     mark: marked.map { ($0.highlight, $0.text, style) })
             }
         }
         .allowsHitTesting(false)
@@ -222,6 +253,7 @@ struct OverlayCanvas: View {
 struct AnnotatedPlayer: View {
     let report: AnalysisReport
     let playback: PlaybackModel
+    let showsAnalysis: Bool
     /// Nil = the video was removed; what was measured is drawn without it.
     let videoURL: URL?
     @State private var poster: CGImage?
@@ -232,9 +264,11 @@ struct AnnotatedPlayer: View {
             // Until the player has its first picture.
             if let poster { Image(decorative: poster, scale: 1).resizable().aspectRatio(contentMode: .fit) }
             PlayerSurface(player: playback.player).allowsHitTesting(false)
-            OverlayCanvas(report: report, time: { playback.time }, layers: playback.layers)
-            PlayerStatus(report: report, playback: playback)
-            if videoURL == nil {
+            if showsAnalysis {
+                OverlayCanvas(report: report, time: { playback.time }, layers: playback.layers, mark: playback.mark, isPlaying: playback.isPlaying, margin: 46)
+                PlayerStatus(report: report, playback: playback)
+            }
+            if videoURL == nil, playback.mark == nil {
                 Text("Drawn from the measurements, the video was removed").font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(1).minimumScaleFactor(0.7)
                     .padding(10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).allowsHitTesting(false)
             }
@@ -245,7 +279,7 @@ struct AnnotatedPlayer: View {
         .onTapGesture { playback.togglePlay() }
         .task(id: videoURL) { if let videoURL { poster = await Stills.shared.image(videoURL, at: playback.time, longSide: 1280) } }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("The video with the analysis drawn on it")
+        .accessibilityLabel(showsAnalysis ? "The video with the analysis drawn on it" : "Video")
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -271,7 +305,7 @@ private struct PlayerStatus: View {
                     // From the hit on, what counts is the ball.
                     if let flying, flying.ballSpeed != nil {
                         ball(flying, isDown: (flying.shot?.flightTime).map { t >= flying.contactTime + $0 * max(1, report.settings.slowMotionFactor) } ?? false)
-                    } else if let v = report.handSpeed(at: t), v > 1 {
+                    } else if stroke.peakHandSpeed > 0, let v = report.handSpeed(at: t), v > 1 {
                         Text("Hand \(unit.format(v))").monospacedDigit().statusBox()
                     }
                 }
@@ -298,6 +332,43 @@ private struct PlayerStatus: View {
         .lineLimit(1)
         .padding(.horizontal, 12).padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.black.opacity(0.6)))
+    }
+}
+
+/// Which measurement is marked on the video. Leads back to the moment it was made, or takes the mark away.
+struct MarkChip: View {
+    let report: AnalysisReport
+    let playback: PlaybackModel
+    @Environment(\.speedUnit) private var unit
+
+    var body: some View {
+        if let mark = playback.mark, let stroke = report.strokes.first(where: { $0.id == mark.stroke }), let metric = stroke.metric(mark.key), let time = report.sightTime(mark.key, of: stroke) {
+            HStack(spacing: 2) {
+                Button {
+                    playback.pause()
+                    playback.seek(to: time)
+                } label: {
+                    HStack(spacing: 7) {
+                        Circle().fill(Theme.mark).frame(width: 9, height: 9)
+                        Text(metric.name).lineLimit(1)
+                        Text(metric.text(height: report.heightMeters, speed: unit)).fontWeight(.semibold).monospacedDigit().fixedSize()
+                    }
+                    .padding(.leading, 11).frame(height: 30).contentShape(Rectangle())
+                }
+                .help("Back to the moment in which this was measured")
+                Button { playback.mark = nil } label: {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.8)).frame(width: 28, height: 30).contentShape(Rectangle())
+                }
+                .help("Take the mark off the video")
+                .accessibilityLabel("Take the mark off the video")
+            }
+            .buttonStyle(.plain)
+            .font(.callout)
+            .foregroundStyle(.white)
+            .background(Capsule(style: .circular).fill(.black.opacity(0.62)))
+            .overlay(Capsule(style: .circular).strokeBorder(Theme.mark.opacity(0.8), lineWidth: 1))
+            .padding(8)
+        }
     }
 }
 
@@ -333,14 +404,30 @@ struct PlayerControls: View {
     let report: AnalysisReport
     @Bindable var playback: PlaybackModel
     @Binding var selectedStroke: Int?
+    @Binding var showsAnalysis: Bool
+    let hasVideo: Bool
 
     var body: some View {
+        // With little room the timeline has to do for going from stroke to stroke.
+        ViewThatFits(in: .horizontal) {
+            row(jumps: true, steps: true, compact: false)
+            row(jumps: false, steps: true, compact: false)
+            row(jumps: false, steps: true, compact: true)
+            row(jumps: false, steps: false, compact: true)
+        }
+        .foregroundStyle(.primary)
+        .onChange(of: selectedStroke) { _, _ in if playback.loopRange != nil { setLoop(true) } }
+    }
+
+    private func row(jumps: Bool, steps: Bool, compact: Bool) -> some View {
         HStack(spacing: 4) {
-            icon("backward.end.fill", "Previous stroke") { jumpStroke(-1) }
-            icon("chevron.left", "Previous picture") { playback.step(-1) }
+            if jumps && showsAnalysis { icon("backward.end.fill", "Previous stroke") { jumpStroke(-1) } }
+            if steps {
+                icon("chevron.left", "Previous picture") { playback.step(-1) }
                 #if os(macOS)
                 .keyboardShortcut(.leftArrow, modifiers: [])
                 #endif
+            }
             Button { playback.togglePlay() } label: {
                 Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 16, weight: .bold))
@@ -355,11 +442,13 @@ struct PlayerControls: View {
             #if os(macOS)
             .keyboardShortcut(.space, modifiers: [])
             #endif
-            icon("chevron.right", "Next picture") { playback.step(1) }
+            if steps {
+                icon("chevron.right", "Next picture") { playback.step(1) }
                 #if os(macOS)
                 .keyboardShortcut(.rightArrow, modifiers: [])
                 #endif
-            icon("forward.end.fill", "Next stroke") { jumpStroke(1) }
+            }
+            if jumps && showsAnalysis { icon("forward.end.fill", "Next stroke") { jumpStroke(1) } }
             PlayerClock(playback: playback).padding(.leading, 6)
             Spacer(minLength: 4)
             Menu {
@@ -376,25 +465,42 @@ struct PlayerControls: View {
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .padding(.horizontal, 6)
             .help("Playback speed")
-            toggle("repeat", "Repeat this stroke", isOn: playback.loopRange != nil) { setLoop(playback.loopRange == nil) }
-                .disabled(selectedStroke == nil)
-            Menu {
-                Toggle("Body", isOn: layer(.body))
-                Toggle("Ball", isOn: layer(.ball))
-                Toggle("Path of the hand", isOn: layer(.swing))
-                Toggle("Flight and landing of the ball", isOn: layer(.flight))
-                Divider()
-                Toggle("Skip the time between strokes", isOn: Binding(get: { playback.parts != nil }, set: { skip($0) }))
-                    .disabled(report.strokes.isEmpty)
-            } label: {
-                Image(systemName: "eye").font(.system(size: 15, weight: .medium)).frame(width: 32, height: 32).contentShape(Rectangle())
+            if showsAnalysis {
+                if !compact {
+                    toggle("repeat", "Repeat this stroke", isOn: playback.loopRange != nil) { setLoop(playback.loopRange == nil) }
+                        .disabled(selectedStroke == nil)
+                }
+                Menu {
+                    Toggle("Body", isOn: layer(.body))
+                    Toggle("Ball", isOn: layer(.ball))
+                    Toggle("Path of the hand", isOn: layer(.swing))
+                    Toggle("Flight and landing of the ball", isOn: layer(.flight))
+                    Divider()
+                    if !steps {
+                        Button("Previous picture") { playback.step(-1) }
+                        Button("Next picture") { playback.step(1) }
+                    }
+                    if compact {
+                        Toggle("Repeat this stroke", isOn: Binding(get: { playback.loopRange != nil }, set: setLoop))
+                            .disabled(selectedStroke == nil)
+                    }
+                    Toggle("Skip the time between strokes", isOn: Binding(get: { playback.parts != nil }, set: { skip($0) }))
+                        .disabled(report.strokes.isEmpty)
+                } label: {
+                    Image(systemName: "eye").font(.system(size: 15, weight: .medium)).frame(width: 32, height: 32).contentShape(Rectangle())
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .help("What is shown")
+                .accessibilityLabel("What is shown")
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .help("What is shown")
-            .accessibilityLabel("What is shown")
+            if hasVideo {
+                Toggle("Analysis", isOn: $showsAnalysis)
+                    .toggleStyle(.switch).controlSize(.small).tint(Theme.accent)
+                    .font(.callout.weight(.medium)).fixedSize()
+                    .help("Show or hide the drawings, stroke markers and analysis panel")
+                    .findable("analysis")
+            }
         }
-        .foregroundStyle(.primary)
-        .onChange(of: selectedStroke) { _, _ in if playback.loopRange != nil { setLoop(true) } }
     }
 
     private func icon(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
@@ -470,13 +576,14 @@ struct StrokeTimeline: View {
     let report: AnalysisReport
     let playback: PlaybackModel
     @Binding var selectedStroke: Int?
+    let showsAnalysis: Bool
 
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width, d = max(0.1, report.video.duration)
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.14)).frame(height: 6).frame(maxHeight: .infinity)
-                ForEach(report.strokes) { s in
+                ForEach(showsAnalysis ? report.strokes : []) { s in
                     let x0 = CGFloat(s.startTime / d) * w, x1 = CGFloat(s.endTime / d) * w, on = selectedStroke == s.id, width = max(7, x1 - x0 - 2)
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(Theme.color(for: s.type).opacity(on ? 1 : 0.55))
@@ -499,7 +606,7 @@ struct StrokeTimeline: View {
                 guard v.translation.width.magnitude <= 2, v.translation.height.magnitude <= 2 else { return playback.scrub(to: t, done: true) }
                 playback.pause()
                 // A stroke is chosen; elsewhere the video jumps to that place.
-                if let s = report.strokes.first(where: { t >= $0.startTime - 0.1 && t <= $0.endTime + 0.1 }) {
+                if showsAnalysis, let s = report.strokes.first(where: { t >= $0.startTime - 0.1 && t <= $0.endTime + 0.1 }) {
                     selectedStroke = s.id
                     playback.scrub(to: max(0, s.startTime - 0.3), done: true)
                 } else { playback.scrub(to: t, done: true) }
@@ -507,7 +614,7 @@ struct StrokeTimeline: View {
         }
         .frame(height: 32)
         .accessibilityElement()
-        .accessibilityLabel("Timeline with \(Format.count(report.strokes.count, "stroke"))")
+        .accessibilityLabel(showsAnalysis ? "Timeline with \(Format.count(report.strokes.count, "stroke"))" : "Video timeline")
         .accessibilityValue(Format.clock(playback.time))
         .accessibilityAdjustableAction { direction in playback.seek(to: playback.time + (direction == .increment ? 1 : -1)) }
     }

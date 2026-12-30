@@ -58,6 +58,9 @@ enum Theme {
     static let ball = Color(red: 0.84, green: 0.95, blue: 0.15)
     /// Marks that only give context, such as what professionals do.
     static let quiet = Color(light: 0x8A938E, dark: 0x7D8782)
+    /// What a measurement is about: on the pictures, and next to its number.
+    static let mark = Color(cgColor: OverlayRenderer.markColor)
+    static let markLabel = Color(cgColor: OverlayRenderer.markLabelColor)
     static let left = Color(cgColor: OverlayRenderer.leftColor)
     static let right = Color(cgColor: OverlayRenderer.rightColor)
     static let hero = LinearGradient(colors: [Color(light: 0x0B3D2E, dark: 0x0A3327), Color(light: 0x14614A, dark: 0x114F3D)],
@@ -71,10 +74,10 @@ enum Theme {
 
     static func scoreColor(_ s: Double?) -> Color {
         guard let s else { return quiet }
-        switch s {
-        case 80...: return good
-        case 65..<80: return okay
-        case 50..<65: return fair
+        switch s.rounded() {
+        case 90...: return good
+        case 75..<90: return okay
+        case 55..<75: return fair
         default: return poor
         }
     }
@@ -605,24 +608,6 @@ struct FlowRow: Layout {
             view.place(at: CGPoint(x: bounds.minX + f.minX, y: bounds.minY + f.minY), proposal: ProposedViewSize(f.size))
         }
     }
-}
-
-extension View {
-    /// The size of a sheet on the Mac; on a phone or tablet the system decides.
-    @ViewBuilder func sheetSize(width: ClosedRange<CGFloat>, height: ClosedRange<CGFloat>) -> some View {
-        #if os(macOS)
-        if SheetSize.isFree { self } else {
-            frame(minWidth: width.lowerBound, idealWidth: width.upperBound, minHeight: height.lowerBound, idealHeight: height.upperBound)
-        }
-        #else
-        self
-        #endif
-    }
-}
-
-@MainActor enum SheetSize {
-    /// To see on the Mac how a sheet looks on a phone.
-    static var isFree = false
 }
 
 private struct SpeedUnitKey: EnvironmentKey { static let defaultValue = SpeedUnit.kmh }

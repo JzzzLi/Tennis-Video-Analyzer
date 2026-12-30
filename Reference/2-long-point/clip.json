@@ -12,30 +12,37 @@
     {
       "time": 1.21,
       "type": "backhand",
-      "isUnclear": true
+      "isUnclear": true,
+      "turn": { "time": 0.96, "shoulders": 104, "hips": 84 }
     },
     {
       "time": 3.695,
       "type": "backhand",
-      "isUnclear": true
+      "isUnclear": true,
+      "turn": { "time": 3.31, "shoulders": 110, "hips": 96 }
     },
     {
       "time": 6.298,
-      "type": "forehand"
+      "type": "forehand",
+      "turn": { "time": 5.97, "shoulders": 106, "hips": 86 }
     },
     {
       "time": 8.619,
-      "type": "forehand"
+      "type": "forehand",
+      "turn": { "time": 8.20, "shoulders": 93, "hips": 78 }
     },
     {
       "time": 10.993,
-      "type": "forehand"
+      "type": "forehand",
+      "turn": { "time": 10.57, "shoulders": 85, "hips": 76 }
     },
     {
       "time": 13.578,
-      "type": "forehand"
+      "type": "forehand",
+      "turn": { "time": 13.16, "shoulders": 90, "hips": 81 }
     }
   ],
+  "fieldOfView": 15.9,
   "ball": false,
   "credit": {
     "title": "Djokovic Wins The Point",

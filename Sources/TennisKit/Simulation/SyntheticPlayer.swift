@@ -13,8 +13,10 @@ public struct SyntheticStroke: Sendable, Hashable {
     public var tossTime: Double
     /// Where the ball lands on the court (x for a right-hander; mirrored for a left-hander); nil = a usual place.
     public var target: Vec2?
+    /// Groundstrokes: how far the shoulders turn away from the net before the swing, degrees; nil = as far as the quality says.
+    public var turn: Double?
 
-    public init(type: StrokeType, contactTime: Double, quality: Double, splitStep: Bool = true, ballSpeed: Double = 28, tossTime: Double = 0.95, target: Vec2? = nil) {
+    public init(type: StrokeType, contactTime: Double, quality: Double, splitStep: Bool = true, ballSpeed: Double = 28, tossTime: Double = 0.95, target: Vec2? = nil, turn: Double? = nil) {
         self.type = type
         self.contactTime = contactTime
         self.quality = quality
@@ -22,6 +24,7 @@ public struct SyntheticStroke: Sendable, Hashable {
         self.ballSpeed = ballSpeed
         self.tossTime = tossTime
         self.target = target
+        self.turn = turn
     }
 }
 
@@ -252,8 +255,9 @@ public final class SyntheticPlayer: @unchecked Sendable {
         for s in scenario.strokes {
             let tc = s.contactTime
             let q = s.quality.clamped(to: 0...1)
-            let turn = 35 + 55 * q                 // shoulder turn at the end of the backswing, degrees
-            let hipTurn = 0.5 * turn
+            // Shoulder turn at the end of the backswing, degrees. (Backhands add 10 to it.)
+            let turn = s.turn.map { s.type == .backhand ? $0 - 10 : $0 } ?? 35 + 55 * q
+            let hipTurn = 0.7 * turn
             let load = 0.015 + 0.075 * q           // knee bend (hip drop), body heights
             let inFront = 0.03 + 0.17 * q          // contact point ahead of the hips, body heights
             let finishH = 0.70 + 0.22 * q          // hand height at the finish, body heights
@@ -364,8 +368,10 @@ public final class SyntheticPlayer: @unchecked Sendable {
                 if backhand {
                     // Two-handed backhand: the non-dominant hand rides on the grip (see `grip`).
                     grip.add(tc - 0.95, 0); grip.add(tc - 0.65, 1); grip.add(tc + 0.50, 1); grip.add(tc + 1.1, 0)
-                    let slot = Vec3(-0.17, -0.22, -0.10), after = Vec3(-0.12, -0.06, 0.26)
-                    hands(tc - 0.42, Vec3(-0.19, -0.04, -0.20), nil, vD: .zero)
+                    // With both hands on it the racket goes no further back than the shoulders take it: an arm can't reach through the chest.
+                    let less = Angle.radians(max(0, 86 - turn))
+                    let slot = Self.rotateY(less, Vec3(-0.17, -0.22, -0.10)), after = Vec3(-0.12, -0.06, 0.26)
+                    hands(tc - 0.42, Self.rotateY(less, Vec3(-0.19, -0.04, -0.20)), nil, vD: .zero)
                     hands(tc - 0.18, slot, nil)
                     hands(tc, Vec3(-0.21, -0.20, inFront - 0.06), nil, vD: (after - slot).normalized * (0.9 * swingSpeed))
                     hands(tc + 0.10, after, nil)
@@ -558,6 +564,21 @@ public final class SyntheticPlayer: @unchecked Sendable {
         guard inside >= 6 else { return nil }
         if scenario.swapGlitchRate > 0, rng.uniform() < scenario.swapGlitchRate { sk = sk.mirroredLabels() }
         return sk
+    }
+
+    /// What a close look at this frame would say about how the trunk lies in space. As with real people the angles are about right,
+    /// but on a back that has turned past the camera it is chance which side seems to be the nearer one.
+    public func observedLook(at t: Double, frameIndex: Int) -> BodyLook {
+        var rng = SeededRandom(seed: scenario.seed &+ UInt64(frameIndex) &* 104_729 &+ 3)
+        let p = pose(at: t), sight = p[.neck] - camera.position, ahead = Vec3(sight.x, 0, sight.z).normalized, across = Vec3.up.cross(ahead).normalized
+        func angle(_ left: Joint, _ right: Joint) -> Double { let d = p[right] - p[left]; return Angle.degrees(atan2(-d.dot(ahead), d.dot(across))) }
+        let shoulders = angle(.leftShoulder, .rightShoulder), hips = angle(.leftHip, .rightHip)
+        // Looks that lie close together are mostly off in the same way.
+        var slow = SeededRandom(seed: scenario.seed &+ UInt64(max(0, t) / 0.6) &* 15_485_863 &+ 5)
+        let offS = 7 * slow.gaussian() + 8 * rng.gaussian(), offH = 7 * slow.gaussian() + 8 * rng.gaussian()
+        let yaw = Angle.degrees(atan2(-ahead.x, ahead.z)), isPast = abs(shoulders) < 90 && shoulders * yaw < 0
+        let way = rng.uniform() < (isPast ? 0.5 : 0.04) ? -1.0 : 1
+        return BodyLook(frame: frameIndex, shoulders: way * (BodyLook.seen(shoulders) + offS), hips: way * (BodyLook.seen(hips) + offH))
     }
 }
 

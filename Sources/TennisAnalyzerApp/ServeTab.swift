@@ -13,13 +13,14 @@ struct ServeTab: View {
             let serve = selected ?? summary.best, several = summary.serves.count > 1
             if several {
                 numbers(summary)
-                if !session.isModel { FocusCard(report: report, points: QualityScorer.focusPoints(summary.serves, limit: 3)) }
+                if !session.isModel { FocusCard(report: report, points: QualityScorer.workPoints(summary.serves, limit: 4)) }
                 SectionTitle("Serve by serve").padding(.top, 10)
                 StrokePicker(report: report, strokes: summary.serves, selected: serve.id)
             }
             StrokeHeader(report: report, stroke: serve)
             ShotCard(report: report, stroke: serve)
             if !several, !session.isModel { FocusCard(report: report, points: QualityScorer.focusPoints(of: serve, limit: 3), isAverage: false) }
+            MarkHint()
             ForEach(serve.keyMoments) { MomentCard(report: report, stroke: serve, moment: $0) }
             MeasuredNote(report: report, stroke: serve)
             SectionTitle(several ? "Toss, rhythm and repeatability" : "Toss and rhythm").padding(.top, 10)
@@ -74,7 +75,7 @@ struct TossCard: View {
             if let detail = selected.serve, !(seen.isEmpty && detail.contactPoint == nil) {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .center, spacing: 20) {
-                        diagram(detail).frame(width: 236, height: 350)
+                        AdjustableHeight(.toss, "the drawing", usual: 350) { diagram(detail).frame(width: (236 * $0 / 350).rounded(), height: $0) }.fixedSize()
                         VStack(alignment: .leading, spacing: 18) {
                             facts(detail)
                             VStack(alignment: .leading, spacing: 6) { legend(detail) }
@@ -82,7 +83,7 @@ struct TossCard: View {
                         .frame(minWidth: 185, idealWidth: 185, maxWidth: .infinity, alignment: .leading)
                     }
                     VStack(alignment: .leading, spacing: 14) {
-                        diagram(detail).frame(height: 350)
+                        AdjustableHeight(.toss, "the drawing", usual: 350) { diagram(detail).frame(height: $0) }
                         FlowRow(spacing: 14) { legend(detail) }
                         facts(detail)
                     }
@@ -369,33 +370,45 @@ private struct RepeatabilityCard: View {
     let report: AnalysisReport
     let summary: ServeSummary
     let selected: Int
+    @Environment(\.session) private var session
     @Environment(\.speedUnit) private var unit
 
     var body: some View {
-        Card("Repeatability", subtitle: summary.spreads.isEmpty ? nil : "One dot per serve, the line is your average. The closer together, the more you can rely on your serve.") {
+        let serve = summary.serves.first { $0.id == selected }
+        Card("Repeatability", subtitle: summary.spreads.isEmpty ? nil : "One dot per serve, the line is your average. The closer together, the more you can rely on your serve. \(tapVerb) a name to see in the video what is measured.") {
             if summary.spreads.isEmpty {
                 Text("From three serves on you see here how alike they are.").font(.callout).foregroundStyle(.secondary)
             }
             ForEach(summary.spreads) { s in
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        name(s).frame(width: 172, alignment: .leading)
-                        strip(s).frame(minWidth: 130, idealWidth: 130, maxWidth: .infinity)
-                        numbers(s).frame(width: 78, alignment: .trailing)
+                let shown = serve.flatMap { report.highlight(s.key, of: $0) == nil ? nil : $0 }
+                Button { if let shown { session.mark(shown, s.key) } } label: {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            name(s, isLink: shown != nil).frame(width: 172, alignment: .leading)
+                            strip(s).frame(minWidth: 130, idealWidth: 130, maxWidth: .infinity)
+                            numbers(s).frame(width: 78, alignment: .trailing)
+                        }
+                        VStack(spacing: 2) {
+                            HStack(spacing: 8) { name(s, isLink: shown != nil); Spacer(minLength: 0); numbers(s) }
+                            strip(s)
+                        }
                     }
-                    VStack(spacing: 2) {
-                        HStack(spacing: 8) { name(s); Spacer(minLength: 0); numbers(s) }
-                        strip(s)
-                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .allowsHitTesting(shown != nil)
+                .findable("spread \(s.id)")
                 .accessibilityElement(children: .combine)
             }
         }
     }
 
-    private func name(_ s: ServeSummary.Spread) -> some View {
+    private func name(_ s: ServeSummary.Spread, isLink: Bool) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(s.key.displayName).font(.callout).lineLimit(1).minimumScaleFactor(0.8)
+            HStack(spacing: 5) {
+                Text(s.key.displayName).font(.callout).lineLimit(1).minimumScaleFactor(0.8)
+                if isLink { Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary) }
+            }
             HStack(spacing: 4) {
                 CheckIcon(score: s.steadiness >= 45 ? (s.steadiness >= 75 ? 100 : 50) : 0).font(.caption2).accessibilityHidden(true)
                 Text(ServeSummary.word(for: s.steadiness)).font(.caption).foregroundStyle(.secondary)
@@ -445,9 +458,11 @@ private struct LandingCard: View {
         let landed = landed
         if !landed.isEmpty {
             Card("Where they landed", subtitle: "The other side of the court from above, as seen from the baseline") {
-                Canvas { ctx, size in draw(ctx, size, landed) }
-                    .frame(height: 260)
-                    .accessibilityLabel(landed.map { "Serve \(report.number(of: $0.serve)) \(verdict($0.serve))" }.joined(separator: ", "))
+                AdjustableHeight(.landing, "the court", usual: 260, aspect: 0.9) { height in
+                    Canvas { ctx, size in draw(ctx, size, landed) }
+                        .frame(height: height)
+                        .accessibilityLabel(landed.map { "Serve \(report.number(of: $0.serve)) \(verdict($0.serve))" }.joined(separator: ", "))
+                }
                 HStack(spacing: 14) {
                     key("checkmark.circle.fill", Theme.good, "In")
                     if landed.contains(where: { $0.serve.serve?.landedIn == false }) { key("xmark.circle.fill", Theme.poor, "Out") }

@@ -158,37 +158,7 @@ public enum StrokeDetector {
                 peak = Stats.max(near.map { w[$0] }.filter(\.isFinite)) ?? 0
             }
 
-            // Forward swing starts at the speed minimum (top of the backswing loop) before the peak.
-            let lo = max(0, p - Int((0.7 * fs).rounded()))
-            let hi = max(lo + 1, p - max(1, Int((0.04 * fs).rounded())))
-            let forwardStart = Stats.argMin(w, in: lo..<hi) ?? max(0, p - Int(0.2 * fs))
-
-            // Preparation start: walk back over (1) the slow turning point at the top of the
-            // backswing, (2) the backswing motion itself, to (3) the last moment the hand was at rest.
-            let restThreshold = max(0.4, 0.12 * peak)
-            let earliest = max(0, p - Int((2.0 * fs).rounded()))
-            func speed(_ k: Int) -> Double { let x = w.at(k); return x.isFinite ? x : 0 }
-            var i = forwardStart
-            var paused = 0
-            let maxPause = max(2, Int((0.25 * fs).rounded()))
-            while i > earliest && speed(i) < restThreshold && paused < maxPause { i -= 1; paused += 1 }
-            var start: Int
-            if paused >= maxPause {
-                start = forwardStart          // hand was resting right before the forward swing
-            } else {
-                while i > earliest && speed(i) >= restThreshold { i -= 1 }
-                start = i
-            }
-            start = min(start, forwardStart)
-
-            // Follow-through ends when the hand slows down again.
-            let endThreshold = max(0.6, 0.18 * peak)
-            var end = min(n - 1, p + Int((0.7 * fs).rounded()))
-            var j = p + 1
-            while j < min(n, p + Int((0.9 * fs).rounded())) {
-                if w.at(j).isFinite && w[j] < endThreshold { end = j; break }
-                j += 1
-            }
+            let (start, forwardStart, end) = phases(around: p, speed: w, peak: peak, sampleRate: fs)
 
             // Sanity check: the hand must actually travel (relative to the hips).
             var path = 0.0
@@ -206,6 +176,43 @@ public enum StrokeDetector {
                                       peakSpeed: peak, launch: launch, turn: turn))
         }
         return swings
+    }
+
+    /// When the take-back and the forward swing of a stroke begin, and when it is over, from how fast the hand is.
+    static func phases(around p: Int, speed w: [Double], peak: Double, sampleRate fs: Double) -> (start: Int, forward: Int, end: Int) {
+        let n = w.count
+        // Forward swing starts at the speed minimum (top of the backswing loop) before the peak.
+        let lo = max(0, p - Int((0.7 * fs).rounded()))
+        let hi = max(lo + 1, p - max(1, Int((0.04 * fs).rounded())))
+        let forwardStart = Stats.argMin(w, in: lo..<hi) ?? max(0, p - Int(0.2 * fs))
+
+        // Preparation start: walk back over (1) the slow turning point at the top of the
+        // backswing, (2) the backswing motion itself, to (3) the last moment the hand was at rest.
+        let restThreshold = max(0.4, 0.12 * peak)
+        let earliest = max(0, p - Int((2.0 * fs).rounded()))
+        func speed(_ k: Int) -> Double { let x = w.at(k); return x.isFinite ? x : 0 }
+        var i = forwardStart
+        var paused = 0
+        let maxPause = max(2, Int((0.25 * fs).rounded()))
+        while i > earliest && speed(i) < restThreshold && paused < maxPause { i -= 1; paused += 1 }
+        var start: Int
+        if paused >= maxPause {
+            start = forwardStart          // hand was resting right before the forward swing
+        } else {
+            while i > earliest && speed(i) >= restThreshold { i -= 1 }
+            start = i
+        }
+        start = min(start, forwardStart)
+
+        // Follow-through ends when the hand slows down again.
+        let endThreshold = max(0.6, 0.18 * peak)
+        var end = min(n - 1, p + Int((0.7 * fs).rounded()))
+        var j = p + 1
+        while j < min(n, p + Int((0.9 * fs).rounded())) {
+            if w.at(j).isFinite && w[j] < endThreshold { end = j; break }
+            j += 1
+        }
+        return (start, forwardStart, end)
     }
 
     /// How far (body heights) the hand gets up or down around this moment.
@@ -248,6 +255,15 @@ public enum StrokeDetector {
             contact = max(contact, min(up.frame, p + Int(0.15 * fs)))
         }
         return (isForehand, contact, width)
+    }
+
+    /// A hand that is all but still hits nothing. If it is where the ball was hit going by the trunk, but swings shortly after or
+    /// before, that was the hit: where it is fastest. Nil if it moves there already, or wasn't seen well enough.
+    static func movingHand(near contact: Int, kin: Kinematics, side: Side) -> Int? {
+        let fs = kin.sampleRate, range = max(0, contact - Int(0.1 * fs))...min(kin.frameCount - 1, contact + Int(0.3 * fs)), speed = kin.wristSpeed(side)
+        guard range.contains(contact), kin.observed(.wrist(side), range) >= 0.6, speed[contact].isFinite,
+              let fastest = range.filter({ speed[$0].isFinite }).max(by: { speed[$0] < speed[$1] }), speed[contact] < 0.3 * speed[fastest] else { return nil }
+        return fastest
     }
 
     /// The arm that tossed the ball: for a while before the hit it points up, hand above the head, while the other one
@@ -376,45 +392,40 @@ public enum StrokeDetector {
     }
 }
 
-/// Detects the small preparatory hop (split step) before a stroke: both feet briefly leave
-/// the ground while the hips bob up.
+/// Detects the small preparatory hop (split step) before a stroke: both feet leave the ground together and the hips go up with them.
+/// (On tiptoe or in small steps the feet come up as well, but the hips hardly do.)
 public enum SplitStepDetector {
-    public static func detect(kin: Kinematics, contact: Int) -> Bool? {
-        let fs = kin.sampleRate
-        let n = kin.frameCount
+    /// Whether there was one; `frame` is when the hips were highest, nil = there was none.
+    struct Finding { var frame: Int? }
+
+    /// How far feet and hips rise in a hop, body heights (professionals: feet 0.04–0.07, hips 0.07–0.11), and what is too little for one.
+    private static let hop = (feet: 0.03, hips: 0.05), none = (feet: 0.02, hips: 0.025)
+
+    public static func detect(kin: Kinematics, contact: Int) -> Bool? { find(kin: kin, contact: contact).map { $0.frame != nil } }
+
+    /// Nil if the feet weren't seen well enough, or if it could be one or not.
+    static func find(kin: Kinematics, contact: Int) -> Finding? {
+        let fs = kin.sampleRate, n = kin.frameCount
         let a = contact - Int((1.9 * fs).rounded()), b = contact - Int((0.3 * fs).rounded())
         guard a >= 0, b > a + 3 else { return nil }
         let side = max(2, Int((0.25 * fs).rounded()))
-        var found = false
-        var valid = 0
+        func y(_ j: Joint, _ f: Int) -> Double? { f >= 0 && f < n ? kin.series.point(j, f)?.y : nil }
+        /// How far a foot is above where it stood shortly before and after (which cancels walking towards the camera or away from it).
+        func lift(_ j: Joint, _ f: Int) -> Double? {
+            guard let here = y(j, f), let before = (f - 2 * side...f - side / 2).compactMap({ y(j, $0) }).max(),
+                  let after = (f + side / 2...f + 2 * side).compactMap({ y(j, $0) }).max() else { return nil }
+            return (0.5 * (before + after) - here) / kin.heightPx[f]
+        }
+        var best: (frame: Int, hips: Double)?, valid = 0, isUnclear = false
         for f in a...b {
-            guard let lowAnkle = lowerAnkleY(kin, f), kin.heightPx[f] > 1 else { continue }
-            // Ground reference: the lowest foot position shortly before and after (cancels drift).
-            let before = (max(0, f - 2 * side)...max(0, f - side / 2)).compactMap { lowerAnkleY(kin, $0) }.max()
-            let after = (min(n - 1, f + side / 2)...min(n - 1, f + 2 * side)).compactMap { lowerAnkleY(kin, $0) }.max()
-            guard let before, let after else { continue }
+            guard kin.heightPx[f] > 1, let l = lift(.leftAnkle, f), let r = lift(.rightAnkle, f),
+                  let here = y(.root, f), let before = y(.root, max(0, f - side)), let after = y(.root, min(n - 1, f + side)) else { continue }
             valid += 1
-            let lift = (0.5 * (before + after) - lowAnkle) / kin.heightPx[f]
-            if lift > 0.022 {
-                // The hips should rise too (not just a foot lifting while stepping).
-                if let r = kin.series.point(.root, f),
-                   let rb = kin.series.point(.root, max(0, f - side)), let ra = kin.series.point(.root, min(n - 1, f + side)),
-                   (0.5 * (rb.y + ra.y) - r.y) / kin.heightPx[f] > 0.008 {
-                    found = true
-                    break
-                }
-            }
+            let feet = min(l, r), hips = (0.5 * (before + after) - here) / kin.heightPx[f]
+            if feet >= hop.feet, hips >= hop.hips { if hips > best?.hips ?? 0 { best = (f, hips) } }
+            else if feet >= none.feet, hips >= none.hips { isUnclear = true }
         }
-        return valid >= 5 ? found : nil
-    }
-
-    private static func lowerAnkleY(_ kin: Kinematics, _ f: Int) -> Double? {
-        let l = kin.series.point(.leftAnkle, f)?.y, r = kin.series.point(.rightAnkle, f)?.y
-        switch (l, r) {
-        case let (l?, r?): return max(l, r)
-        case let (l?, nil): return l
-        case let (nil, r?): return r
-        default: return nil
-        }
+        if let best { return Finding(frame: best.frame) }
+        return isUnclear || Double(valid) < 0.6 * Double(b - a) ? nil : Finding(frame: nil)
     }
 }

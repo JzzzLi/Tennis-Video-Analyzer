@@ -249,7 +249,7 @@ struct CourtMarkupView: View {
         .task(id: time) { await load() }
         // Jumps onto the lines once the points rest.
         .task(id: Attempt(marks: marks, picture: greyTime, rests: moving == nil)) { await snap() }
-        .sheetSize(width: 820...1040, height: 560...700)
+        .sheetSize("court", width: 820...1040, height: 560...700)
     }
 
     #if DEBUG

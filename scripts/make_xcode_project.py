@@ -91,7 +91,6 @@ target = {
     "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
     "CODE_SIGN_STYLE": "Automatic",
     "CODE_SIGN_IDENTITY[sdk=macosx*]": "-",
-    "CURRENT_PROJECT_VERSION": "4",
     "GENERATE_INFOPLIST_FILE": "YES",
     "INFOPLIST_FILE": "Info.plist",
     "INFOPLIST_KEY_CFBundleDisplayName": NAME,
@@ -107,7 +106,6 @@ target = {
         "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight",
     "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks"],
     "LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]": ["$(inherited)", "@executable_path/../Frameworks"],
-    "MARKETING_VERSION": "1.3",
     "PRODUCT_BUNDLE_IDENTIFIER": bundle_id,
     "PRODUCT_NAME": "$(TARGET_NAME)",
 }
@@ -121,6 +119,7 @@ SOURCES, FRAMEWORKS, RESOURCES = uid(13), uid(14), uid(15)
 PROJECT_CONFIGS, TARGET_CONFIGS = uid(16), uid(17)
 P_DEBUG, P_RELEASE, T_DEBUG, T_RELEASE = uid(18), uid(19), uid(20), uid(21)
 REFERENCE, REFERENCE_BUILD = uid(22), uid(23)
+VERSION_CONFIG = uid(24)
 # The videos of somebody to learn from are copied into the app as a folder, if they are there.
 has_reference = (ROOT / "Reference").is_dir()
 refs = {f: uid(100 + i) for i, f in enumerate(sources)}
@@ -132,7 +131,8 @@ def lines(items) -> str:
 
 
 def configuration(cid: str, name: str, settings: dict) -> str:
-    return (f"\t\t{cid} /* {name} */ = {{\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {{\n"
+    base = f"\t\t\tbaseConfigurationReference = {VERSION_CONFIG} /* Version.xcconfig */;\n" if cid in (T_DEBUG, T_RELEASE) else ""
+    return (f"\t\t{cid} /* {name} */ = {{\n\t\t\tisa = XCBuildConfiguration;\n{base}\t\t\tbuildSettings = {{\n"
             f"{settings_block(settings, chr(9) * 4)}\t\t\t}};\n\t\t\tname = {name};\n\t\t}};\n")
 
 
@@ -159,6 +159,7 @@ pbx = f"""// !$*UTF8*$!
 		{PRODUCT} /* {NAME}.app */ = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "{NAME}.app"; sourceTree = BUILT_PRODUCTS_DIR; }};
 		{ASSETS} /* Assets.xcassets */ = {{isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; }};
 		{PLIST} /* Info.plist */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; }};
+		{VERSION_CONFIG} /* Version.xcconfig */ = {{isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Version.xcconfig; sourceTree = "<group>"; }};
 {f"		{REFERENCE} /* Reference */ = {{isa = PBXFileReference; lastKnownFileType = folder; name = Reference; path = ../Reference; sourceTree = {quote('<group>')}; }};{chr(10)}" if has_reference else ""}{lines(f"		{refs[f]} /* {f} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {quote(f)}; sourceTree = {quote('<group>')}; }};{chr(10)}" for f in sources)}/* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -179,6 +180,7 @@ pbx = f"""// !$*UTF8*$!
 				{APP_GROUP} /* TennisAnalyzerApp */,
 				{ASSETS} /* Assets.xcassets */,
 				{PLIST} /* Info.plist */,
+				{VERSION_CONFIG} /* Version.xcconfig */,
 {f"				{REFERENCE} /* Reference */,{chr(10)}" if has_reference else ""}				{PRODUCTS} /* Products */,
 			);
 			sourceTree = "<group>";

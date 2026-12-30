@@ -19,6 +19,10 @@ public enum ReportFormatter {
         line()
         let sm = r.summary
         line(String(format: "OVERALL SCORE: %.0f/100 (%@) — %d strokes", sm.overallScore, QualityScorer.grade(sm.overallScore), sm.strokeCount))
+        let review = r.scoreSummary
+        if let technique = review.technique {
+            line("Measured technique \(Int(technique.rounded()))/100. Ratings limited by evidence on \(review.evidenceCount) strokes and likely misses on \(review.missCount).")
+        }
         for c in sm.categoryScores { line(String(format: "  %-20@ %3.0f", c.category.displayName as NSString, c.score)) }
         line()
         if !sm.byType.isEmpty {
@@ -71,19 +75,32 @@ public enum ReportFormatter {
         }
         line("STROKES")
         for st in r.strokes {
-            var head = String(format: "#%-3d %6.2fs  %-16@ score %3.0f", st.id, st.contactTime, st.type.displayName as NSString, st.score)
+            var head = String(format: "#%-3d %6.2fs  ", st.id, st.contactTime) + padded(st.type.displayName, 16) + String(format: " score %3.0f", st.score)
             head += st.peakHandSpeed > 0 ? String(format: "  hand %.1f m/s", st.peakHandSpeed) : "  hand not measurable"
             if let share = st.measuredShare, share < 0.6 { head += String(format: "  (only %.0f%% of the checks measurable)", share * 100) }
             if let b = st.ballSpeedText(.kmh) { head += "  ball \(b)" }
             line(head)
+            let detail = r.scoreBreakdown(for: st)
+            if let technique = detail.technique {
+                line("        Measured technique \(Int(technique.rounded()))/100")
+                for phase in detail.phases {
+                    let score = phase.score.map { String(Int($0.rounded())) } ?? "unmeasured"
+                    line("        \(phase.category.displayName(for: st.type)) \(score)  (−\(phase.pointsLost) points)")
+                }
+                if let good = detail.strength { line("        On target · \(good.name) \(good.text(height: r.heightMeters))") }
+                if let focus = detail.priority { line("        Work on · \(focus.name) \(focus.text(height: r.heightMeters))") }
+            }
+            if let note = st.scoreNote { line("        " + note) }
             if let way = flight(st) { line("        " + way) }
             for m in st.metrics {
-                var row = String(format: "        %-34@ %10@", m.name as NSString, m.text(height: r.heightMeters) as NSString)
+                let value = m.text(height: r.heightMeters)
+                var row = "        " + padded(m.name, 34) + String(repeating: " ", count: max(1, 11 - value.count)) + value
                 if let sc = m.score { row += String(format: "   %3.0f", sc) } else { row += "     –" }
                 if let ideal = m.idealText(height: r.heightMeters) { row += "   ideal \(ideal)" }
                 if m.reliability < 0.5 { row += "   (low confidence from this angle)" }
                 line(row)
             }
+            for g in UnmeasuredGroup.all(st.unmeasured ?? []) { line("        not measured: \(g.names) (\(g.reason))") }
             for t in st.tips { line("        → \(t)") }
         }
         if !r.warnings.isEmpty {
@@ -93,6 +110,9 @@ public enum ReportFormatter {
         }
         return s
     }
+
+    /// Filled up with spaces, but never cut off.
+    private static func padded(_ s: String, _ width: Int) -> String { s + String(repeating: " ", count: max(0, width - s.count)) }
 
     /// "The ball: hit 1.51 m high, 0.31 m over the net, landed in, 6.5 m before the baseline, after 0.72 s"
     static func flight(_ st: StrokeResult) -> String? {
@@ -119,7 +139,7 @@ public enum ReportFormatter {
     public static func csv(_ r: AnalysisReport) -> String {
         let keys = MetricKey.allCases
         var rows = [(["id", "type", "contact_time_s", "score", "peak_hand_speed_mps", "ball_speed_mps"] + keys.map(\.rawValue)
-                     + ["ball_speed_is_rough", "ball_hit_height_m", "over_net_m", "landing_across_m", "landing_along_m", "landed_in", "bounce_seen", "flight_time_s"]).joined(separator: ",")]
+                     + ["ball_speed_is_rough", "ball_hit_height_m", "over_net_m", "landing_across_m", "landing_along_m", "landed_in", "bounce_seen", "flight_time_s", "technique_score", "rating_limit", "visible_share"]).joined(separator: ",")]
         for s in r.strokes {
             var cols = [String(s.id), s.type.rawValue, String(format: "%.3f", s.contactTime), String(format: "%.1f", s.score),
                         s.peakHandSpeed > 0 ? String(format: "%.2f", s.peakHandSpeed) : "", s.ballSpeed.map { String(format: "%.2f", $0) } ?? ""]
@@ -127,6 +147,8 @@ public enum ReportFormatter {
             func m(_ v: Double?) -> String { v.map { String(format: "%.2f", $0) } ?? "" }
             cols += [s.ballSpeed == nil ? "" : String(s.ballSpeedIsRough ?? true), m(s.shot?.contactHeight), m(s.shot?.netClearance), m(s.shot?.landing?.x), m(s.shot?.landing?.y),
                      s.landedIn.map(String.init) ?? "", s.shot.map { String($0.bounceSeen) } ?? "", m(s.shot?.flightTime)]
+            let detail = r.scoreBreakdown(for: s)
+            cols += [m(detail.technique), detail.limit?.cause.rawValue ?? "", m(s.measuredShare)]
             rows.append(cols.joined(separator: ","))
         }
         return rows.joined(separator: "\n") + "\n"
@@ -144,6 +166,20 @@ public enum ReportFormatter {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .iso8601
         d.nonConformingFloatDecodingStrategy = .convertFromString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
-        return try d.decode(AnalysisReport.self, from: data)
+        var report = try d.decode(AnalysisReport.self, from: data)
+        // Reports since v10 use the same stroke rubric. Fill in missing
+        // display targets without changing any saved measurements or scores.
+        if (10...AnalysisReport.currentVersion).contains(report.version) {
+            for i in report.strokes.indices {
+                let type = report.strokes[i].type
+                for j in report.strokes[i].metrics.indices {
+                    let m = report.strokes[i].metrics[j]
+                    if m.score != nil, let rule = QualityScorer.rubric(m.key, for: type) {
+                        QualityScorer.setTarget(&report.strokes[i].metrics[j], rubric: rule)
+                    }
+                }
+            }
+        }
+        return report
     }
 }

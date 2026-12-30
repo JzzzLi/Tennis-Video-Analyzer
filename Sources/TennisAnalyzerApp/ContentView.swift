@@ -87,6 +87,16 @@ struct ContentView: View {
     }
 }
 
+private struct IsBehindKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// The page is kept as it is while another one is shown: it must be quiet, and leaves title and toolbar to that one.
+    var isBehind: Bool {
+        get { self[IsBehindKey.self] }
+        set { self[IsBehindKey.self] = newValue }
+    }
+}
+
 /// Mac and iPad: a list at the side, everything else next to it.
 private struct SplitRoot: View {
     @Environment(SessionStore.self) private var store
@@ -95,26 +105,53 @@ private struct SplitRoot: View {
         NavigationSplitView {
             SessionListView()
                 #if os(macOS)
-                .navigationSplitViewColumnWidth(min: 230, ideal: 260, max: 360)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 260, max: 520)
                 #endif
         } detail: {
-            switch store.selection {
-            case .session(let id)? where store.record(id) != nil: SessionDetailView(id: id).id(id)
-            case .progress?: ProgressOverviewView()
-            case .compare?: CompareView()
-            case .filming?: FilmingGuideView()
-            case .learn?: LearnView()
-            case .storage?: StorageView()
-            case .settings?: ProfileForm().navigationTitle("Settings")
-            default: HomeView()
-            }
+            PageStack()
         }
     }
 }
 
-#if os(iOS)
-/// iPhone: the main parts at the bottom; a session slides in over the start page.
-private struct PhoneRoot: View {
+/// The chosen page. The one the comparison was opened from stays behind it, so that the way back leads to exactly the same place.
+struct PageStack: View {
+    @Environment(SessionStore.self) private var store
+
+    private struct Page: Hashable { var item: SidebarItem, visit: Int }
+
+    var body: some View {
+        let front = Page(item: store.selection ?? .home, visit: store.visit), behind = store.cameFrom.map { Page(item: $0, visit: store.visit) }
+        ZStack {
+            ForEach([behind, front].compactMap { $0 }, id: \.self) { page in
+                let isBehind = page != front
+                content(page.item)
+                    .environment(\.isBehind, isBehind)
+                    .opacity(isBehind ? 0 : 1)
+                    // Its keys, too, belong to the page in front.
+                    .disabled(isBehind)
+                    .allowsHitTesting(!isBehind)
+                    .accessibilityHidden(isBehind)
+            }
+        }
+    }
+
+    @ViewBuilder private func content(_ item: SidebarItem) -> some View {
+        switch item {
+        case .session(let id) where store.record(id) != nil: SessionDetailView(id: id)
+        case .progress: ProgressOverviewView()
+        case .compare: CompareView()
+        case .filming: FilmingGuideView()
+        case .learn: LearnView()
+        case .storage: StorageView()
+        case .settings: ProfileForm().navigationTitle("Settings")
+        default: HomeView()
+        }
+    }
+}
+
+#if os(iOS) || DEBUG
+/// iPhone: the main parts at the bottom; a session slides in over the start page. On the Mac only for development checks.
+struct PhoneRoot: View {
     @Environment(SessionStore.self) private var store
 
     private enum Part: Hashable { case home, progress, compare, settings }
@@ -129,7 +166,8 @@ private struct PhoneRoot: View {
             }
         }, set: {
             switch $0 {
-            case .home: store.selection = .home
+            // What the comparison was opened from is still there.
+            case .home: store.selection = store.selection == .compare ? store.cameFrom ?? .home : .home
             case .progress: store.selection = .progress
             case .compare: store.selection = .compare
             case .settings: store.selection = .settings
@@ -140,7 +178,7 @@ private struct PhoneRoot: View {
     /// What lies on top of the start page.
     private var path: Binding<[SidebarItem]> {
         Binding(get: {
-            switch store.selection {
+            switch store.cameFrom ?? store.selection {
             case .session(let id)?: return [.session(id)]
             case .filming?: return [.filming]
             case .learn?: return [.learn]
@@ -158,10 +196,10 @@ private struct PhoneRoot: View {
         TabView(selection: part) {
             NavigationStack(path: path) {
                 HomeView()
-                    .navigationBarTitleDisplayMode(.inline)
+                    .phonePage()
                     .navigationDestination(for: SidebarItem.self) { item in
                         switch item {
-                        case .session(let id): SessionDetailView(id: id).id(id).navigationBarTitleDisplayMode(.inline).toolbar(.hidden, for: .tabBar)
+                        case .session(let id): SessionDetailView(id: id).id(id).phonePage(hidesTabs: true)
                         case .filming: FilmingGuideView()
                         case .learn: LearnView()
                         default: EmptyView()
@@ -184,6 +222,17 @@ private struct PhoneRoot: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(Part.settings)
         }
+    }
+}
+
+private extension View {
+    /// The title small in the bar at the top; without the tabs at the bottom where a page has controls of its own there.
+    func phonePage(hidesTabs: Bool = false) -> some View {
+        #if os(iOS)
+        navigationBarTitleDisplayMode(.inline).toolbar(hidesTabs ? .hidden : .automatic, for: .tabBar)
+        #else
+        self
+        #endif
     }
 }
 #endif

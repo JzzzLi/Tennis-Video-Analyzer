@@ -10,6 +10,12 @@ import ImageIO
 public protocol PoseProvider: AnyObject {
     /// All people detected in the frame, in display-oriented pixel coordinates.
     func poses(for frame: VideoFrame, displaySize: CGSize, orientation: CGImagePropertyOrientation) throws -> [Skeleton]
+    /// How the player's trunk lies in space in some of the frames; nil if that isn't known (then nobody looks at the video instead).
+    func looks(at frames: [(frame: Int, time: Double)]) -> [BodyLook]?
+}
+
+extension PoseProvider {
+    public func looks(at frames: [(frame: Int, time: Double)]) -> [BodyLook]? { nil }
 }
 
 /// Wraps `VNDetectHumanBodyPoseRequest`, zooming in on each player.

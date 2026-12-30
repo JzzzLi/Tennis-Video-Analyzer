@@ -14,7 +14,8 @@
     },
     {
       "time": 3.378,
-      "type": "backhand"
+      "type": "backhand",
+      "turn": { "time": 3.09, "shoulders": 108, "hips": 90 }
     }
   ],
   "court": {

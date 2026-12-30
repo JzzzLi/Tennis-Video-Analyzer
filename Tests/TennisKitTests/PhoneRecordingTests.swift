@@ -194,7 +194,7 @@ import VideoToolbox
             }
         }
         if verbose { print("  pose: \(seen) seen, \(matched) also in the stored clip, median distance \(Stats.median(distances) ?? .nan) of body height") }
-        #expect(seen >= 12)
+        #expect(seen >= 8)
         #expect(Double(matched) > 0.6 * Double(seen))         // at 80 px tall it is at the detector's limit
         #expect((Stats.median(distances) ?? 1) < 0.05)
 

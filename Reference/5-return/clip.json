@@ -11,9 +11,11 @@
   "strokes": [
     {
       "time": 2.336,
-      "type": "backhand"
+      "type": "backhand",
+      "turn": { "time": 2.26, "shoulders": 88, "hips": 65 }
     }
   ],
+  "fieldOfView": 18.4,
   "credit": {
     "title": "Djokovic Returns A Serve",
     "author": "Joe Shlabotnik",

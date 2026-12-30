@@ -124,6 +124,8 @@ public struct AnalysisSettings: Codable, Sendable, Equatable {
     public var playerHeightCm: Double? = nil
     /// If the file was exported as slow motion (timeline stretched), how many times slower it plays.
     public var slowMotionFactor: Double = 1
+    /// Edit boundaries in video seconds. Do not treat a cut as player motion.
+    public var playBreaks: [Double]? = nil
     public var trackBall: Bool = true
     /// Frames above this rate are skipped (stride) to keep the analysis fast.
     public var maxAnalysisFPS: Double = 120
@@ -153,10 +155,25 @@ public struct AnalysisSettings: Codable, Sendable, Equatable {
         public var type: StrokeType
         /// Somebody stands in the way, say: not one to show as an example.
         public var isUnclear: Bool? = nil
-        public init(time: Double, type: StrokeType, isUnclear: Bool? = nil) { self.time = time; self.type = type; self.isUnclear = isUnclear }
+        /// How far the body turns for it, as somebody has read it from the pictures.
+        public var turn: Turn? = nil
+        public init(time: Double, type: StrokeType, isUnclear: Bool? = nil, turn: Turn? = nil) {
+            self.time = time; self.type = type; self.isUnclear = isUnclear; self.turn = turn
+        }
+
+        /// The furthest shoulders and hips are turned away from the net, degrees, each good to about 10.
+        public struct Turn: Codable, Sendable, Equatable {
+            /// The picture that shows it, s of video time.
+            public var time: Double
+            public var shoulders: Double, hips: Double
+            public init(time: Double, shoulders: Double, hips: Double) { self.time = time; self.shoulders = shoulders; self.hips = hips }
+        }
     }
 
     public init() {}
+
+    /// How far the body turns wasn't measured by the app but read from the pictures.
+    public var hasReadTurns: Bool { knownStrokes?.contains { $0.turn != nil } == true }
 
     /// How far a swing may move between two analyses and still be the same one, seconds.
     static let correctionTolerance = 0.15
@@ -177,6 +194,39 @@ public struct AnalysisSettings: Codable, Sendable, Equatable {
     public var heightMeters: Double { (playerHeightCm ?? BodyModel.defaultHeightMeters * 100) / 100 }
 }
 
+/// Where a measurement can be seen: in which picture, and on what it was made.
+public struct Sight: Codable, Sendable, Hashable {
+    /// The picture that shows it, s of video time.
+    public var time: Double
+    /// If it is measured from another moment: that one.
+    public var from: Double? = nil
+    /// The arm, where it isn't the hitting one (on a two-handed backhand the other hand may be seen better).
+    public var arm: Side? = nil
+    /// Measured on the ball instead of the hand.
+    public var onBall: Bool? = nil
+    /// By how much the value may well be off, in its own unit, where the measuring itself tells.
+    public var error: Double? = nil
+    /// Somebody has read it from the pictures; the app didn't measure it.
+    public var isRead: Bool? = nil
+
+    public init(time: Double, from: Double? = nil, arm: Side? = nil, onBall: Bool? = nil, error: Double? = nil, isRead: Bool? = nil) {
+        self.time = time
+        self.from = from
+        self.arm = arm
+        self.onBall = onBall
+        self.error = error
+        self.isRead = isRead
+    }
+
+    /// The same on another clock that runs `factor` times as slow.
+    func slowed(by factor: Double) -> Sight {
+        var s = self
+        s.time *= factor
+        s.from = from.map { $0 * factor }
+        return s
+    }
+}
+
 /// One measured quantity of a stroke, with its score against a coaching reference range.
 public struct Metric: Codable, Sendable, Identifiable, Hashable {
     public var id: String { key.rawValue }
@@ -189,9 +239,11 @@ public struct Metric: Codable, Sendable, Identifiable, Hashable {
     public var idealLow: Double?
     public var idealHigh: Double?
     public var tip: String?
+    /// Nil for averages, for mere times, and in reports from before version 8.
+    public var sight: Sight?
 
     public init(key: MetricKey, value: Double, score: Double? = nil, reliability: Double = 1,
-                idealLow: Double? = nil, idealHigh: Double? = nil, tip: String? = nil) {
+                idealLow: Double? = nil, idealHigh: Double? = nil, tip: String? = nil, sight: Sight? = nil) {
         self.key = key
         self.value = value
         self.score = score
@@ -199,11 +251,14 @@ public struct Metric: Codable, Sendable, Identifiable, Hashable {
         self.idealLow = idealLow
         self.idealHigh = idealHigh
         self.tip = tip
+        self.sight = sight
     }
 
     public var name: String { key.displayName }
-    /// The value with its unit; `height` is the player's, in metres.
-    public func text(height: Double, speed: SpeedUnit = .mps) -> String { key.format(value, height: height, speed: speed) }
+    /// The measuring itself says that the value may be a good way off.
+    public var isRough: Bool { (sight?.error ?? 0) > 12 }
+    /// The value with its unit, "≈ 96°" for a rough one; `height` is the player's, in metres.
+    public func text(height: Double, speed: SpeedUnit = .mps) -> String { (isRough ? "≈ " : "") + key.format(value, height: height, speed: speed) }
     /// The range to aim for; nil for what is simply there or not.
     public func idealText(height: Double, speed: SpeedUnit = .mps) -> String? {
         if key.unit == .boolean { return nil }
@@ -219,7 +274,7 @@ public struct Metric: Codable, Sendable, Identifiable, Hashable {
     public func isOnTarget(height: Double, speed: SpeedUnit = .mps) -> Bool? {
         guard let score else { return nil }
         if key.unit == .boolean || (idealLow == nil && idealHigh == nil) { return score >= 97 }
-        let shown = text(height: height, speed: speed)
+        let shown = key.format(value, height: height, speed: speed)
         func isAt(_ limit: Double) -> Bool { key.format(limit, height: height, speed: speed) == shown }
         return (idealLow.map { value >= $0 || isAt($0) } ?? true) && (idealHigh.map { value <= $0 || isAt($0) } ?? true)
     }
@@ -400,6 +455,7 @@ public struct StrokeResult: Codable, Sendable, Identifiable, Hashable {
     /// Share of the scoring criteria (by weight) that could be measured for this stroke, 0–1.
     /// A score built on few measurements says little.
     public var measuredShare: Double? = nil
+    public var scoreNote: String? = nil
     /// The moments worth looking at, in order (reports written before version 3 don't have them).
     public var moments: [KeyMoment]? = nil
     /// Serves only.
@@ -408,6 +464,8 @@ public struct StrokeResult: Codable, Sendable, Identifiable, Hashable {
     public var shot: ShotDetail? = nil
     /// The ball speed is only a rough estimate.
     public var ballSpeedIsRough: Bool? = nil
+    /// What belongs to this kind of stroke but couldn't be measured (nil in reports from before version 9).
+    public var unmeasured: [Unmeasured]? = nil
 
     public func metric(_ k: MetricKey) -> Metric? { metrics.first { $0.key == k } }
     public var grade: String { QualityScorer.grade(score) }
@@ -522,7 +580,11 @@ public struct AnalysisReport: Codable, Sendable {
     ///  5: strokes checked against real videos, the court found by itself, the ball followed through its bounce.
     ///  6: knees, stance, follow-through and serve positions checked against real videos.
     ///  7: strokes told by the turn of the body where the arms are a blur; only what is really seen is measured.
-    public static let currentVersion = 7
+    ///  8: every measurement knows in which picture it was made, so that it can be shown there.
+    /// 10: stricter stroke review and opponent serve detection.
+    /// 11: account for edit boundaries, stabilized launches and silent recordings when receiving serve.
+    /// 12: recover balls falling down the net from the saved scan.
+    public static let currentVersion = 12
     public var version: Int = AnalysisReport.currentVersion
     public var createdAt: Date
     public var video: VideoInfo
@@ -551,6 +613,10 @@ public struct AnalysisReport: Codable, Sendable {
     /// is in the timeline is where it was in its own picture.
     public var motion: CameraMotion? = nil
 
+    /// Likely serve launches from the other baseline when the tracked player is receiving.
+    public var receiverServes: [Double]? = nil
+    var netDrops: [NetDrop]? = nil
+
     public var serves: [StrokeResult] { strokes.filter { $0.type == .serve } }
 }
 
@@ -576,6 +642,10 @@ public struct ScanResult: Codable, Sendable {
     /// How the camera turned and zoomed, if it did: `court` then belongs to its fixed picture. Everybody and every ball is
     /// where it was in its own picture.
     public var motion: CameraMotion? = nil
+    /// Sudden sounds, among them the hits. Nil: nobody has listened yet (scans of earlier versions).
+    public var sounds: [SoundPeak]? = nil
+    /// Close looks at the player's body before the hits (see `AnalysisPipeline.complete`). Nil: none were taken yet.
+    public var looks: [BodyLook]? = nil
 }
 
 /// Progress callback payload.

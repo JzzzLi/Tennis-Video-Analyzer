@@ -137,24 +137,34 @@ struct FilmingTests {
     }
 
     /// Where the line of sight meets the turned shoulders at a right angle, they look equally wide over a large range of
-    /// angles. That happens on forehands from the player's other side, and on backhands from the hitting side.
-    @Test("The turn of the shoulders and hips is measured well, or not at all", arguments: [
-        (Vec3(0, 1.8, -6.5), true, true), (Vec3(6, 1.8, -6), true, false), (Vec3(-6, 1.8, -6), false, true), (Vec3(-4, 1.8, -7), true, true),
-        (Vec3(8.5, 1.5, -2), false, false), (Vec3(-8.5, 1.5, 0.3), false, false), (Vec3(7, 1.8, 5), false, false)])
-    func trunkTurn(place: Vec3, forehands: Bool, backhands: Bool) throws {
-        for seed in [UInt64(7), 38] {
+    /// angles. That happens on forehands from the player's other side, and on backhands from the hitting side. One picture tells the
+    /// turn to some 5 degrees at best: single strokes may be off by more, but rarely by much, and the value says by how much it may be.
+    @Test("The turn of the shoulders and hips is measured well from everywhere", arguments: [
+        Vec3(0, 1.8, -6.5), Vec3(6, 1.8, -6), Vec3(-6, 1.8, -6), Vec3(-4, 1.8, -7), Vec3(8.5, 1.5, -2), Vec3(-8.5, 1.5, 0.3), Vec3(7, 1.8, 5)])
+    func trunkTurn(place: Vec3) throws {
+        var off: [MetricKey: [(by: Double, stated: Double)]] = [:]
+        for seed in [UInt64(7), 38, 91] {
             let (player, report) = try Self.session(Self.simulated(place.x, place.y, place.z), serves: false, seed: seed)
             for truth in player.scenario.strokes where truth.type.isGroundstroke {
                 let found = try #require(SyntheticAnalysisTests.match(truth, in: report)), way = truth.type == .backhand ? -1.0 : 1
                 let most = try #require(stride(from: truth.contactTime - 1, through: truth.contactTime, by: 0.01).max { way * Self.turn(player, .leftShoulder, .rightShoulder, $0) < way * Self.turn(player, .leftShoulder, .rightShoulder, $1) })
-                guard let shoulders = found.metric(.shoulderTurn)?.value, let hips = found.metric(.hipTurn)?.value else {
-                    #expect(!(truth.type == .backhand ? backhands : forehands), "\(truth.type) at \(truth.contactTime)")
-                    continue
+                for (key, left, right) in [(MetricKey.shoulderTurn, Joint.leftShoulder, Joint.rightShoulder), (.hipTurn, .leftHip, .rightHip)] {
+                    guard let m = found.metric(key) else {
+                        #expect(found.unmeasured?.contains { $0.key == key } == true, "\(key) of the \(truth.type) at \(truth.contactTime): no value and no reason")
+                        continue
+                    }
+                    off[key, default: []].append((abs(m.value - way * Self.turn(player, left, right, most)), m.sight?.error ?? 0))
                 }
-                #expect(abs(shoulders - way * Self.turn(player, .leftShoulder, .rightShoulder, most)) < 15, "shoulders at \(truth.contactTime): \(shoulders)")
-                #expect(abs(hips - way * Self.turn(player, .leftHip, .rightHip, most)) < 15, "hips at \(truth.contactTime): \(hips)")
             }
         }
+        for (key, all) in off {
+            #expect(all.count >= 13, "\(key): only \(all.count) of 15 measured")
+            let mean = all.map(\.by).reduce(0, +) / Double(all.count)
+            #expect(mean < 10, "\(key): off by \(mean)° on average")
+            #expect(all.filter { $0.by > 20 }.count <= 2, "\(key): \(all.map { Int($0.by) })")
+            #expect(all.filter { $0.by > 2 * max(5, $0.stated) }.count <= 2, "\(key): off by more than was said: \(all.map { "\(Int($0.by)) ± \(Int($0.stated))" })")
+        }
+        #expect(off.count == 2)
     }
 
     @Test("From an unknown diagonal no turn is made up")

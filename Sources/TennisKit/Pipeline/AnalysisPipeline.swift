@@ -32,6 +32,7 @@ public enum AnalysisPipeline {
         var ballFinder = BallFinder(frameRate: info.frameRate / Double(stride) / settings.slowMotionFactor.clamped(to: 1...8),
                                     court: survey.moves ? nil : marked ?? survey.camera, tracker: cameraman)
         progress?(AnalysisProgress(stage: "Reading video", fraction: 0))
+        let sounds = await HitSound.peaks(in: url)
         while let frame = autoreleasepool(invoking: { reader.nextFrame() }) {
             if Task.isCancelled { reader.cancel(); throw TennisKitError.cancelled }
             guard frame.index % stride == 0 else { continue }
@@ -61,7 +62,7 @@ public enum AnalysisPipeline {
         let court = motion.map { CourtFinder.agree(survey, motion: $0, times: times, info: info) } ?? survey.camera
         return ScanResult(video: info, slowMotionFactor: settings.slowMotionFactor, times: times, people: people,
                           ballCandidates: balls, ballTracked: settings.trackBall, version: ScanResult.currentVersion,
-                          court: court, faintBalls: ballFinder.behindNet(frameCount: times.count), motion: motion)
+                          court: court, faintBalls: ballFinder.behindNet(frameCount: times.count), motion: motion, sounds: sounds ?? [])
     }
 
     // MARK: Stage 2 — analyze
@@ -135,18 +136,27 @@ public enum AnalysisPipeline {
         }
         let main = tracker.mainPlayer(hint: hint)
         var frames = (0..<n).map { main[$0] }
+        var boundary = 0
+        let edits = (settings.playBreaks ?? []).map { t in
+            while boundary < n && scan.times[boundary] < t { boundary += 1 }
+            return boundary
+        }
+        let camera = settings.court?.camera(width: scan.video.displayWidth, height: scan.video.displayHeight, fieldOfView: settings.lensFieldOfViewDegrees)
+            ?? (settings.ignoresFoundCourt == true ? nil : scan.court)
+        if let camera, camera.position.z < 0, hint == nil {
+            PlayerTracker.recoverMissingClips(&frames, candidates: scan.people, edits: edits,
+                                              frameRate: sampleRate, camera: camera)
+        }
         let coverage = Double(frames.compactMap { $0 }.count) / Double(n)
         guard coverage >= 0.05 else { throw TennisKitError.noPlayerFound }
         if coverage < 0.6 { warnings.append("The player was only visible in \(Int(coverage * 100))% of the frames. Keep your whole body in the shot for better results.") }
 
         // 2. Work out which detection is which hand / foot, smooth, derive kinematics.
         clean(&frames, times: realTimes, sampleRate: sampleRate)
-        var series = PoseSeries(frames: frames, times: realTimes, sampleRate: sampleRate)
+        var series = PoseSeries(frames: frames, times: realTimes, sampleRate: sampleRate, editFrames: edits)
         var kin = Kinematics(series: series)
 
         // 3. Where the camera stands. The court tells exactly: marked by the user, or read off its lines in the picture.
-        let camera = settings.court?.camera(width: scan.video.displayWidth, height: scan.video.displayHeight, fieldOfView: settings.lensFieldOfViewDegrees)
-            ?? (settings.ignoresFoundCourt == true ? nil : scan.court)
         let court = camera.flatMap { CourtScene(camera: $0, kin: kin) }
         // Otherwise the player's looks give a first idea. (Only a rough one: in a clip cut close around one stroke the
         // player is turned sideways most of the time.)
@@ -241,7 +251,7 @@ public enum AnalysisPipeline {
             // (it can happen when the player is seen from behind): flip the labels.
             if let e = detectedHand, e.side != declared, e.confidence >= 0.7, e.isStrong, rawSwings.count >= 2 {
                 frames = frames.map { $0?.mirroredLabels() }
-                series = PoseSeries(frames: frames, times: realTimes, sampleRate: sampleRate)
+                series = PoseSeries(frames: frames, times: realTimes, sampleRate: sampleRate, editFrames: edits)
                 kin = Kinematics(series: series)
             }
         } else {
@@ -340,6 +350,16 @@ public enum AnalysisPipeline {
             var toss: TossFlight?
             var launch: BallLaunch?
         }
+        /// How much later than seen the hits are heard: where the ball shows some of them, that tells for this very recording.
+        let sounds = factor == 1 ? scan.sounds ?? [] : []
+        func usualDelay(at f: Int) -> Double { HitSound.delay(distance: focal * heightM / kin.heightPx[f]) }
+        let lags = swings.compactMap { w -> Double? in
+            guard let l = w.launch, l.hasIncoming, let time = HitSound.contact(near: l.time, delay: usualDelay(at: l.frame), in: sounds) else { return nil }
+            return time - l.time
+        }
+        let lag = lags.count >= 2 ? (Stats.median(lags) ?? 0).clamped(to: -0.1...0.1) : 0
+        /// The moment of the hit by its sound, real time.
+        func heard(near f: Int) -> Double? { HitSound.contact(near: kin.times[f], delay: usualDelay(at: f) + lag, in: sounds) }
         var found: [Stroke] = []
         var previousContact: Int? = nil
         for detected in swings {
@@ -373,6 +393,10 @@ public enum AnalysisPipeline {
                 let hit = BodySwing.contact(start: turn.start, passing: turn.passing, type: cls.type, sampleRate: sampleRate)
                 w.contact = max(w.backswingEnd + 1, min(hit, kin.frameCount - 1))
                 w.end = max(w.end, w.contact + 1)
+                if !cls.type.isOverhead, w.launch == nil, let moving = StrokeDetector.movingHand(near: w.contact, kin: kin, side: dominant) {
+                    w.contact = max(w.backswingEnd + 1, moving)
+                    w.end = max(w.end, w.contact + 1)
+                }
             }
             if cls.type.isOverhead, w.launch == nil { w = StrokeDetector.refineOverheadContact(w, kin: kin, side: dominant) }
             if cls.type.isGroundstroke, w.launch == nil, view.isEndOn, let s = StrokeDetector.crossing(w, kin: kin, side: dominant, rear: isRear(view)) {
@@ -387,6 +411,21 @@ public enum AnalysisPipeline {
                     w.contact = max(w.backswingEnd + 1, kin.series.frame(at: end))
                     w.end = max(w.end, w.contact + 1)
                 }
+            }
+            // A ball seen coming and going, or a toss followed to its end, gives the moment within a picture or so. Otherwise the crack
+            // of the hit does; the hand, a blur just then, can be a quarter of a second off.
+            if !(w.launch?.hasIncoming ?? false), tossed?.contactTime == nil, let time = heard(near: w.contact) {
+                let contact = kin.series.frame(at: time).clamped(to: 1...max(1, n - 2))
+                if abs(kin.times[contact] - kin.times[w.contact]) > 0.04 {
+                    let phases = StrokeDetector.phases(around: contact, speed: kin.wristSpeed(dominant), peak: w.peakSpeed, sampleRate: sampleRate)
+                    (w.start, w.backswingEnd, w.end) = phases
+                    if let cut = series.breaks.last(where: { $0 <= contact }) { w.start = max(w.start, cut); w.backswingEnd = max(w.backswingEnd, w.start) }
+                    if let cut = series.breaks.first(where: { $0 > contact }) { w.end = min(w.end, cut - 1) }
+                }
+                w.contact = contact
+                w.backswingEnd = min(w.backswingEnd, contact - 1)
+                w.start = min(w.start, w.backswingEnd)
+                w.end = max(w.end, contact + 1)
             }
             if let known = known(detected), let exact = scan.times.indices.min(by: { abs(scan.times[$0] - known.time) < abs(scan.times[$1] - known.time) }) {
                 w.contact = exact.clamped(to: 1...max(1, kin.frameCount - 2))
@@ -412,28 +451,41 @@ public enum AnalysisPipeline {
             }
         }
 
-        // 8. Assess each stroke.
+        // 8. Assess each stroke. Measuring them takes some calculating too.
+        var measured = [(values: [MetricKey: Double], sights: [MetricKey: Sight], missing: [MetricKey: Unmeasured.Reason])](repeating: ([:], [:], [:]), count: found.count)
+        let bodyLooks = (scan.looks ?? []).filter { $0.shoulders != nil }, reads = found.map { known($0.window)?.turn }
+        measured.withUnsafeMutableBufferPointer { out in
+            nonisolated(unsafe) let out = out
+            let dominant = dominant, found = found, kin = kin, reads = reads
+            DispatchQueue.concurrentPerform(iterations: found.count) { i in
+                out[i] = MetricExtractor.measure(found[i].window, type: found[i].type.type, kin: kin, geometry: found[i].geometry, dominant: dominant,
+                                                 heightMeters: heightM, court: court, looks: bodyLooks, read: reads[i])
+            }
+        }
         var strokes: [StrokeResult] = []
         var splitCount = 0, splitKnown = 0
         for (i, stroke) in found.enumerated() {
             let w = stroke.window, cls = stroke.type, geometry = stroke.geometry
-            var values = MetricExtractor.measure(w, type: cls.type, kin: kin, geometry: geometry, dominant: dominant, heightMeters: heightM, court: court)
+            var (values, sights, missing) = measured[i]
+            sights = sights.mapValues { $0.slowed(by: factor) }
             var serve: ServeAnalyzer.Result? = nil
             if cls.type == .serve {
                 serve = ServeAnalyzer.analyze(w, kin: kin, geometry: geometry, dominant: dominant, heightMeters: heightM,
                                               toss: stroke.toss, timeScale: factor, court: court)
                 if let serve {
                     values.merge(serve.values) { $1 }
+                    sights.merge(serve.sights) { $1 }
                     if values[.ballContactHeight] != nil { values[.contactHeight] = nil }      // the ball itself says it better
                 }
             }
 
-            let split = cls.type == .serve ? nil : SplitStepDetector.detect(kin: kin, contact: w.contact)
+            let hop = cls.type == .serve ? nil : SplitStepDetector.find(kin: kin, contact: w.contact), split = hop.map { $0.frame != nil }
             if let split {
                 splitKnown += 1
                 if split { splitCount += 1 }
                 values[.splitStep] = split ? 1 : 0
-            }
+                sights[.splitStep] = hop?.frame.map { Sight(time: scan.times[$0]) }
+            } else { missing[.splitStep] = kin.times[w.contact] - kin.times[0] < 1.9 ? .tooShort : .unsure }
 
             // Ball speed right after contact.
             var ballSpeed: Double? = nil, isRough = false, shot: ShotDetail? = nil
@@ -477,7 +529,10 @@ public enum AnalysisPipeline {
             }
             if let ballSpeed { values[.ballSpeed] = ballSpeed }
             // How high the ball was hit is better known from its flight than from the hand.
-            if let shot, !cls.type.isOverhead { values[.contactHeight] = shot.contactHeight / heightM }
+            if let shot, !cls.type.isOverhead {
+                values[.contactHeight] = shot.contactHeight / heightM
+                sights[.contactHeight] = Sight(time: scan.times[w.contact], onBall: true)
+            }
 
             // Where the serve bounced, and whether that was in the service box diagonally opposite.
             if let landing = shot?.landing, let shot, shot.bounceSeen || (shot.landingError ?? .infinity) < 0.8, var detail = serve?.detail {
@@ -493,7 +548,8 @@ public enum AnalysisPipeline {
                 serve?.detail = detail
             }
 
-            let assessed = QualityScorer.assess(type: cls.type, values: values, view: view)
+            if view.isEndOn { missing[.contactInFront] = .view }
+            let assessed = QualityScorer.assess(type: cls.type, values: values, view: view, sights: sights, missing: missing)
             let finish = MetricExtractor.finish(w, type: cls.type, kin: kin, dominant: dominant)
             let start = min(scan.times[w.start], serve?.start ?? .infinity), end = max(scan.times[w.end], serve?.end ?? scan.times[finish])
             strokes.append(StrokeResult(
@@ -507,8 +563,9 @@ public enum AnalysisPipeline {
                 measuredShare: assessed.measuredShare,
                 moments: serve?.moments ?? [KeyMoment(kind: .start, time: start), KeyMoment(kind: .racketBack, time: scan.times[w.backswingEnd]),
                                             KeyMoment(kind: .contact, time: scan.times[w.contact]), KeyMoment(kind: .finish, time: scan.times[finish])],
-                serve: serve?.detail, shot: shot, ballSpeedIsRough: ballSpeed == nil ? nil : isRough))
+                serve: serve?.detail, shot: shot, ballSpeedIsRough: ballSpeed == nil ? nil : isRough, unmeasured: assessed.unmeasured))
         }
+        QualityScorer.reviewAll(&strokes, settings: settings)
         // A ball coming at the player and going back can look like a bounce: contacts win.
         ballEvents.removeAll { e in e.kind == .bounce && strokes.contains { abs($0.contactTime - e.time) < 0.07 * factor } }
         ballEvents.sort { $0.time < $1.time }
@@ -564,7 +621,12 @@ public enum AnalysisPipeline {
             heightAssumed: settings.playerHeightCm == nil && measuredHeight == nil, analyzedFrameRate: sampleRate,
             strokes: strokes, movement: movement, summary: summary, handSpeedSeries: handSeries,
             ballEvents: ballEvents, timeline: timeline, warnings: warnings, playerCoverage: coverage,
-            court: court?.camera, heightMeasured: measuredHeight == nil ? nil : true)
+            court: court?.camera, heightMeasured: measuredHeight == nil ? nil : true,
+            receiverServes: settings.trackBall ? RallyDetector.receiverServes(scan: scan, court: court?.camera, strokes: strokes,
+                timeline: timeline, factor: factor, events: ballEvents, breaks: settings.playBreaks ?? []) : [],
+            netDrops: settings.trackBall ? court.map {
+                NetDrop.detect(scan: scan, camera: $0.camera, timeline: timeline, factor: factor, edits: edits)
+            } : nil)
     }
 
     /// A ball leaving the hitting hand too slowly for `BallContacts` to call it a hit on its own, but
@@ -583,10 +645,11 @@ public enum AnalysisPipeline {
     /// Scan + analyze in one go.
     public static func run(url: URL, settings: AnalysisSettings, poseProvider: PoseProvider? = nil,
                            progress: ProgressHandler? = nil) async throws -> (ScanResult, AnalysisReport) {
-        let scan = try await scan(url: url, settings: settings, poseProvider: poseProvider, progress: progress)
-        let report = try analyze(scan: scan, settings: settings)
+        let scan = try await scan(url: url, settings: settings, poseProvider: poseProvider) { p in progress?(AnalysisProgress(stage: p.stage, fraction: 0.75 * p.fraction)) }
+        // Players that are only drawn have no body to look at.
+        let (whole, report) = try await complete(scan, url: url, settings: settings, drawn: poseProvider) { p in progress?(AnalysisProgress(stage: p.stage, fraction: 0.75 + 0.25 * p.fraction)) }
         progress?(AnalysisProgress(stage: "Done", fraction: 1))
-        return (scan, report)
+        return (whole, report)
     }
 }
 

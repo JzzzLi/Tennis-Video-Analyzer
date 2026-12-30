@@ -13,17 +13,24 @@ struct FilmClip {
 /// stopping at the key moments to say what to look at.
 struct FilmCard: View {
     let clips: [FilmClip]
+    /// How high the picture is.
+    let height: CGFloat
     @Environment(\.speedUnit) private var unit
+    @Environment(\.isBehind) private var isBehind
     @State private var playback = PlaybackModel()
     @State private var film = Film()
     @State private var problem: String?
+    /// How wide the picture has become.
+    @State private var width: CGFloat = 700
 
     /// To see another moment of it on development screenshots.
     static var preview = 0.0
 
     var body: some View {
         VStack(spacing: 10) {
-            FilmStage(film: film, clips: clips, playback: playback)
+            FilmStage(film: film, clips: clips, playback: playback, width: $width).frame(maxWidth: .infinity).frame(height: height)
+            // On a small picture the words would hide the player.
+            if width < 520 { FilmWords(film: film, playback: playback) }
             if let problem { IconLine(problem, symbol: "exclamationmark.triangle.fill", color: Theme.fair) }
             FilmControls(film: film, playback: playback)
         }
@@ -32,6 +39,7 @@ struct FilmCard: View {
         .environment(\.colorScheme, .dark)
         .task(id: Cut(clips: clips.map(\.record.id), made: clips.map(\.report.createdAt), unit: unit)) { await prepare() }
         .onDisappear { playback.unload() }
+        .onChange(of: isBehind) { _, new in if new { playback.pause() } }
     }
 
     private struct Cut: Equatable { var clips: [UUID], made: [Date], unit: SpeedUnit }
@@ -57,8 +65,8 @@ private struct FilmStage: View {
     let film: Film
     let clips: [FilmClip]
     let playback: PlaybackModel
+    @Binding var width: CGFloat
     @State private var poster: CGImage?
-    @State private var width: CGFloat = 700
 
     var body: some View {
         let part = film.part(at: playback.time)
@@ -83,7 +91,7 @@ private struct FilmStage: View {
             if !Task.isCancelled { poster = image }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("The film. " + [part?.title, part?.text].compactMap { $0 }.joined(separator: ". "))
+        .accessibilityLabel("The film. " + ([part?.title, part?.text].compactMap { $0 } + (part?.facts.map(\.text) ?? [])).joined(separator: ". "))
         .accessibilityAddTraits(.isButton)
     }
 
@@ -98,7 +106,8 @@ private struct FilmStage: View {
                 PlayerSurface(player: playback.player)
                     .frame(width: video.width * k, height: video.height * k)
                     .offset(x: -crop.minX * k, y: -crop.minY * k)
-                OverlayCanvas(report: report, time: { part.videoTime(at: playback.time) }, layers: playback.layers, crop: crop)
+                OverlayCanvas(report: report, time: { part.videoTime(at: playback.time) }, layers: playback.layers, crop: crop,
+                              mark: part.stroke.flatMap { stroke in mark(part).map { BodyMark(stroke: stroke, key: $0) } })
                     .frame(width: crop.width * k, height: crop.height * k)
             }
             .frame(width: crop.width * k, height: crop.height * k, alignment: .topLeading)
@@ -109,6 +118,10 @@ private struct FilmStage: View {
         .allowsHitTesting(false)
     }
 
+    /// What is marked on the body at the moment, if the body is drawn at all.
+    private func mark(_ part: Film.Part) -> MetricKey? { playback.layers.contains(.body) ? part.mark(at: playback.time) : nil }
+
+    /// What is seen, and at a stop what to look at: on the side where the player isn't.
     private func caption(_ part: Film.Part) -> some View {
         let type = film.chapters.indices.contains(part.chapter) ? film.chapters[part.chapter].type : nil, isSmall = width < 520
         return VStack(alignment: .leading) {
@@ -121,25 +134,74 @@ private struct FilmStage: View {
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(Capsule().fill(.black.opacity(0.55)))
             Spacer()
-            if part.isStill, let title = part.title {
-                let lines = (part.text ?? "").split(separator: "\n").map(String.init)
-                VStack(alignment: .leading, spacing: isSmall ? 1 : 3) {
-                    Text(title).font(isSmall ? .callout.bold() : .title3.bold())
-                    ForEach(lines.indices, id: \.self) { i in
-                        Text(lines[i]).font(isSmall ? .caption2 : .callout)
-                            .foregroundStyle(i == 0 ? .white : Theme.ball).fontWeight(i == 0 ? .regular : .semibold)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(isSmall ? 8 : 12)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.black.opacity(0.66)))
-                .frame(maxWidth: isSmall ? .infinity : 460, alignment: .leading)
+            if !isSmall, part.isStill, part.title != nil {
+                FilmStop(part: part, mark: mark(part))
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.black.opacity(0.66)))
+                    .frame(maxWidth: min(460, width / 2), alignment: (part.place ?? 1) < 0.5 ? .trailing : .leading)
+                    .frame(maxWidth: .infinity, alignment: (part.place ?? 1) < 0.5 ? .trailing : .leading)
             }
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(isSmall ? 8 : 12)
         .allowsHitTesting(false)
+    }
+}
+
+/// The words at a stop: which moment it is, what to look at, and what was measured.
+private struct FilmStop: View {
+    let part: Film.Part
+    /// What the lines on the body show at the moment.
+    let mark: MetricKey?
+    var isSmall = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(part.title ?? "").font(isSmall ? .headline : .title3.bold())
+            if let text = part.text { Text(text).font(isSmall ? .subheadline : .callout) }
+            if !part.facts.isEmpty {
+                FlowRow(spacing: 12, lineSpacing: 3) {
+                    ForEach(part.facts, id: \.self) { fact in
+                        // In the colour of the lines on the body while they show what it is about.
+                        let isMarked = fact.mark != nil && fact.mark == mark
+                        Text(fact.text).foregroundStyle(isMarked ? .white : Theme.ball)
+                            .padding(.horizontal, isMarked ? 7 : 0).background { if isMarked { Capsule().fill(Theme.markLabel) } }
+                    }
+                }
+                .font((isSmall ? Font.subheadline : .callout).weight(.semibold))
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The same below a picture that is too small to have words on it. As high as the longest of them, so that nothing jumps.
+private struct FilmWords: View {
+    let film: Film
+    let playback: PlaybackModel
+
+    var body: some View {
+        let part = film.part(at: playback.time)
+        ZStack(alignment: .topLeading) {
+            ForEach(longest) { FilmStop(part: $0, mark: $0.facts.first?.mark, isSmall: true).hidden() }
+            if let part, part.isStill, part.title != nil {
+                FilmStop(part: part, mark: playback.layers.contains(.body) ? part.mark(at: playback.time) : nil, isSmall: true)
+            } else if let part {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(film.chapters.indices.contains(part.chapter) ? film.chapters[part.chapter].title : "").font(.headline)
+                    Text(part.stroke == nil ? "Watch the strokes as they were played." : "In slow motion, with a stop at every key moment.").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .accessibilityHidden(true)
+    }
+
+    /// The stops with the most to say.
+    private var longest: [Film.Part] {
+        func letters(_ p: Film.Part) -> Int { p.facts.reduce(p.text?.count ?? 0) { $0 + $1.text.count + 8 } }
+        return Array(film.parts.filter(\.isStill).sorted { letters($0) > letters($1) }.prefix(3))
     }
 }
 

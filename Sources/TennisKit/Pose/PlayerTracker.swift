@@ -52,6 +52,49 @@ public final class PlayerTracker {
         maxGapFrames = max(3, Int((0.5 * frameRate).rounded()))
     }
 
+    /// Frequent cuts or trips out of frame can exhaust the track search.
+    /// Retry missing clips or long untracked stretches of an uncut match.
+    /// Require a sustained, similarly sized player on the same half.
+    static func recoverMissingClips(_ frames: inout [Skeleton?], candidates: [[Skeleton]], edits: [Int],
+                                    frameRate: Double, camera: CourtCamera) {
+        func nearHeight(_ s: Skeleton) -> Double? {
+            guard let foot = s[.leftAnkle] ?? s[.rightAnkle], let p = camera.ground(at: foot),
+                  (-4...CourtModel.netY - 1).contains(p.y), abs(p.x) < CourtModel.doublesHalfWidth + 2 else { return nil }
+            return describe(s)?.height
+        }
+        var gaps: [Range<Int>] = []
+        var start = 0
+        if edits.isEmpty {
+            // Avoid filling brief occlusions with a passer-by. Short clips
+            // already get an exhaustive search in the initial tracking pass.
+            guard Double(frames.count) >= 120 * frameRate else { return }
+            for i in frames.indices where frames[i] != nil {
+                if Double(i - start) >= 3 * frameRate { gaps.append(start..<i) }
+                start = i + 1
+            }
+            if Double(frames.count - start) >= 3 * frameRate { gaps.append(start..<frames.count) }
+        } else {
+            for end in edits + [frames.count] {
+                if end > start, !frames[start..<end].contains(where: { $0 != nil }) { gaps.append(start..<end) }
+                start = end
+            }
+        }
+        guard !gaps.isEmpty else { return }
+        let known = frames.compactMap { $0 }
+        let sizes = known.compactMap(nearHeight)
+        guard sizes.count * 2 >= known.count, let usual = Stats.median(sizes), usual > 0 else { return }
+        let minimum = max(6, Int(frameRate * (edits.isEmpty ? 1.5 : 0.4)))
+        for gap in gaps {
+            let clip = PlayerTracker(frameRate: frameRate)
+            for i in gap { clip.add(frame: i, candidates: candidates[i]) }
+            let track = clip.mainPlayer(hint: nil)
+            let heights = track.values.compactMap(nearHeight)
+            guard heights.count >= minimum, heights.count * 2 >= track.count,
+                  let height = Stats.median(heights), (0.6...1.6).contains(height / usual) else { continue }
+            for (i, person) in track { frames[i] = person }
+        }
+    }
+
     fileprivate static func describe(_ s: Skeleton) -> (center: Vec2, height: Double)? {
         guard let box = s.boundingBox else { return nil }
         // Use the torso centre when available: it is steadier than the box centre while swinging.

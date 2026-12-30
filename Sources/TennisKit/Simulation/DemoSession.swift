@@ -128,6 +128,8 @@ public final class SyntheticPoseProvider: PoseProvider {
         if let o = opponent, let s = o.observedSkeleton(at: frame.time, frameIndex: frame.index) { out.append(s) }
         return out
     }
+
+    public func looks(at frames: [(frame: Int, time: Double)]) -> [BodyLook]? { frames.map { player.observedLook(at: $0.time, frameIndex: $0.frame) } }
 }
 
 /// Renders the synthetic scene (court, players, racket, ball) to an H.264 movie, then analyses
@@ -333,8 +335,7 @@ public enum DemoSession {
         let scan = try await AnalysisPipeline.scan(url: url, settings: s, poseProvider: provider) { p in
             progress?(AnalysisProgress(stage: p.stage, fraction: 0.4 + 0.6 * p.fraction))
         }
-        let report = try AnalysisPipeline.analyze(scan: scan, settings: s)
-        return (scan, report)
+        return try await AnalysisPipeline.complete(scan, url: url, settings: s, drawn: provider)
     }
 }
 
@@ -344,7 +345,8 @@ public enum SyntheticScan {
     ///   - ballCandidates: project the true ball position into each frame as a detection.
     ///   - clutter: number of random false ball detections added per frame.
     ///   - court: as if the court's lines had been found in the picture.
-    public static func make(player: SyntheticPlayer, ballCandidates: Bool = true, clutter: Int = 2, court: Bool = false) -> ScanResult {
+    ///   - looks: close looks at the body before every stroke, as they are taken in a video.
+    public static func make(player: SyntheticPlayer, ballCandidates: Bool = true, clutter: Int = 2, court: Bool = false, looks: Bool = true) -> ScanResult {
         let sc = player.scenario
         let opponent = sc.includeOpponent ? player.makeOpponent() : nil
         let ball = SyntheticBall(player: player)
@@ -370,7 +372,12 @@ public enum SyntheticScan {
         let info = VideoInfo(fileName: "synthetic-\(sc.view.rawValue).mov", duration: sc.duration, frameRate: sc.fps,
                              naturalWidth: sc.imageWidth, naturalHeight: sc.imageHeight,
                              displayWidth: sc.imageWidth, displayHeight: sc.imageHeight, orientationRaw: 1)
-        return ScanResult(video: info, slowMotionFactor: 1, times: times, people: people, ballCandidates: balls, ballTracked: ballCandidates,
-                          court: court ? CourtCamera(player.camera) : nil)
+        var scan = ScanResult(video: info, slowMotionFactor: 1, times: times, people: people, ballCandidates: balls, ballTracked: ballCandidates,
+                              court: court ? CourtCamera(player.camera) : nil)
+        if looks {
+            let frames = Set(sc.strokes.filter { !$0.type.isOverhead }.flatMap { s in (0...13).compactMap { k in times.firstIndex { $0 >= s.contactTime - 1 + Double(k) / 13 } } })
+            scan.looks = frames.sorted().map { player.observedLook(at: times[$0], frameIndex: $0) }
+        }
+        return scan
     }
 }

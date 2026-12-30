@@ -29,7 +29,9 @@ struct TennisAnalyzerApp: App {
         .defaultSize(width: 1320, height: 860)
         .commands {
             CommandGroup(after: .sidebar) {
+                SizeCommands(store: store)
                 Divider()
+                Button("Back from Compare") { store.goBack() }.keyboardShortcut("[").disabled(store.cameFrom == nil)
                 Button("Home") { store.selection = .home }.keyboardShortcut("1")
                 Button("Progress") { store.selection = .progress }.keyboardShortcut("2")
                 Button("Compare") { store.selection = .compare }.keyboardShortcut("3")
@@ -60,6 +62,21 @@ struct TennisAnalyzerApp: App {
 }
 
 #if os(macOS)
+/// Sizes in the View menu. They are for the page in front.
+private struct SizeCommands: View {
+    let store: SessionStore
+
+    var body: some View {
+        let isSession = if case .session? = store.selection { true } else { false }
+        let canChange = isSession || store.selection == .compare || store.selection == .learn
+        Button("Larger Video") { store.sizeCommand = SizeCommand(kind: .larger) }.keyboardShortcut("+").disabled(!canChange)
+        Button("Smaller Video") { store.sizeCommand = SizeCommand(kind: .smaller) }.keyboardShortcut("-").disabled(!canChange)
+        Button("Usual Sizes") { store.layout = LayoutSizes(); store.hidesDetails = false }.keyboardShortcut("0")
+            .disabled(store.layout.isUsual && !store.hidesDetails)
+        Button(store.hidesDetails ? "Show Details" : "Hide Details") { store.hidesDetails.toggle() }.keyboardShortcut("i", modifiers: [.command, .option]).disabled(!isSession)
+    }
+}
+
 import AppKit
 
 /// When launched straight from the command line (`swift run`) the process is not an app bundle;

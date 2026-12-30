@@ -51,6 +51,12 @@ enum Snapshots {
             while store.sessions.contains(where: { store.isBusy($0.id) }) { try? await Task.sleep(nanoseconds: 200_000_000) }
         }
         if only?.contains("update") == true { return await update(store, into: folder) }
+        if only?.contains("score-export") == true, let game = store.sessions.first(where: { $0.play?.isGame == true && $0.demoKind != nil }) {
+            return await scoreExport(store, game, into: folder)
+        }
+        if only?.contains("scoreboard") == true, let game = store.sessions.first(where: { $0.play?.isGame == true }) {
+            return await scoreboard(store, game, into: folder)
+        }
         if let mine = only?.filter({ $0.hasPrefix("mine") }), !mine.isEmpty { return await own(store, mine, into: folder) }
         // Examples, or the same sessions passed off as the player's own.
         func isServes(_ r: SessionRecord) -> Bool { r.demoKind == .serves || (r.byType ?? []).allSatisfy { $0.type == .serve } }
@@ -157,6 +163,68 @@ enum Snapshots {
         }
     }
 
+    /// Exercise Share on a saved Game fixture, including the real video writer.
+    private static func scoreExport(_ store: SessionStore, _ game: SessionRecord, into folder: URL) async {
+        guard let report = store.report(for: game.id) else { return }
+        for name in ["score", "score-analysis", "clean", "analysis"] {
+            Places.all = [:]
+            await shoot("export-\(name)", size: CGSize(width: 590, height: 700), in: folder, before: { window in
+                window.makeKey()
+                var toggles: [String] = []
+                if name == "clean" || name == "analysis" { toggles.append("export scoreboard") }
+                if name == "score-analysis" || name == "analysis" { toggles.append("export analysis") }
+                for toggle in toggles {
+                    guard let frame = Places.all[toggle] else { return print("Missing \(toggle)") }
+                    await click(window, CGPoint(x: frame.midX, y: frame.midY))
+                }
+                await key(window, "\r", 36)
+            }) { ShareSheet(record: game, report: report, stroke: nil).environment(store) }
+            while store.exportProgress[game.id] != nil { try? await Task.sleep(nanoseconds: 200_000_000) }
+            guard let file = store.readyExport else { return print("EXPORT \(store.alertMessage ?? "No video")") }
+            let copy = folder.appendingPathComponent("export-\(name).mov")
+            do {
+                if FileManager.default.fileExists(atPath: copy.path) { try FileManager.default.removeItem(at: copy) }
+                try FileManager.default.copyItem(at: file.url, to: copy)
+                print("EXPORT \(file.name) → \(copy.lastPathComponent)")
+            } catch { print("EXPORT \(error)") }
+            store.closeReadyExport()
+        }
+    }
+
+    /// Check both layouts of a Game cut. Point entry only runs on a demo fixture.
+    private static func scoreboard(_ store: SessionStore, _ game: SessionRecord, into folder: URL) async {
+        guard let report = store.report(for: game.id) else { return }
+        let time = report.strokes.first?.contactTime ?? 0
+        for (name, size) in [("wide", CGSize(width: 1160, height: 810)), ("narrow", CGSize(width: 393, height: 810))] {
+            Places.all = [:]
+            store.requestedTime = time
+            await shoot("game-\(name)-restored", size: size, in: folder, before: { window in
+                window.makeKey()
+                await picture(of: window, "game-\(name)", in: folder)
+                if game.isDemo, let frame = Places.all["point second"] {
+                    await click(window, CGPoint(x: frame.midX, y: frame.midY))
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    let saved = SessionStore().record(game.id)?.play?.match
+                    print("GAME \(name) saved results \(saved?.results.count ?? 0)")
+                }
+                // Toggle once in motion and once on the exact frame that was scored.
+                if name == "wide" { await key(window, " ", 49) }
+                for expected in [false, true] {
+                    guard let frame = Places.all["analysis"] else { return print("Missing Analysis switch") }
+                    await click(window, CGPoint(x: frame.maxX - 12, y: frame.midY))
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    print("GAME \(name) analysis \(store.showsAnalysis) expected \(expected), board \(Places.all["scoreboard"] != nil)")
+                    if !expected { await picture(of: window, "game-\(name)-score", in: folder) }
+                }
+                if name == "wide" { await key(window, " ", 49) }
+            }) { NavigationStack { SessionDetailView(id: game.id) }.environment(store) }
+        }
+        await shoot("scorecard", size: CGSize(width: 560, height: 760), in: folder) {
+            MatchScorecard(card: game.play?.match ?? MatchCard(), calls: RallyCall.detect(in: report), report: report,
+                           time: time, save: { _, _ in }).environment(store)
+        }
+    }
+
     /// The pages of any sessions there are: `mine:<title>:<tab>:<seconds>[:<width>x<height>]`, seconds from the start of the video.
     private static func own(_ store: SessionStore, _ names: [String], into folder: URL) async {
         await store.updateOldResults()
@@ -176,10 +244,18 @@ enum Snapshots {
                     store.checkComparison()
                     if p.count > 5 { store.compareKind(StrokeType(rawValue: p[5])) }
                     await shoot(file, size: box, in: folder) { NavigationStack { CompareView() }.environment(store) }
+                case "compare-marks": await compareMarks(store, box, into: folder)
+                case "lines": await lines(store, box, into: folder)
+                case "video-marks": await videoMarks(store, box, session: Int(p[3]) ?? 8, into: folder)
                 case "choose":
                     store.checkComparison()
                     await shoot(file, size: box, in: folder) { VideoChooser(side: .b, current: store.comparison.b?.session, type: p.count > 5 ? StrokeType(rawValue: p[5]) : nil) { _ in }.environment(store) }
                 case "clicks": await clicks(store, box, into: folder)
+                case "sizes": await sizes(store, box, into: folder)
+                case "back": await back(store, box, into: folder)
+                case "phone-back": await phoneBack(store, into: folder)
+                case "sheets": await sheets(store, box, into: folder)
+                case "grips": await grips(store, box, into: folder)
                 case "picture-clicks": await pictureClicks(store, into: folder)
                 case "storage-flow": await storageFlow(store, box, into: folder)
                 case "storage":
@@ -198,6 +274,24 @@ enum Snapshots {
             }
             guard p.count >= 4, let record = (store.sessions + store.library).first(where: { $0.title.replacingOccurrences(of: " ", with: "") + String($0.strokeCount ?? 0) == p[1] || $0.title == p[1] }) else { print("not found: \(name)"); continue }
             if ["import", "mark"].contains(p[2]) { await setup(store, record, p, into: folder); continue }
+            // Every measurement of a stroke, shown on the body: mine:<title>:marks:<stroke>[:<width of a picture>]
+            if p[2] == "marks", let report = store.report(for: record.id), let stroke = report.strokes.first(where: { $0.id == Int(p[3]) }) {
+                let width = p.count > 4 ? Double(p[4]) ?? 170 : 170
+                for m in stroke.metrics { print("MARK \(p[1]) \(stroke.id) \(m.key.rawValue) \(m.text(height: report.heightMeters)) at \(m.sight.map { String(format: "%.3f (%+.2f s)", $0.time, $0.time - stroke.contactTime) } ?? "–")\(report.highlight(m.key, of: stroke) == nil ? " nothing to show" : "")") }
+                let shown = stroke.metrics.filter { report.highlight($0.key, of: stroke) != nil }, columns = 7
+                await shoot("mine-\(p[1])-marks-\(p[3])", size: CGSize(width: CGFloat(columns) * (width + 12) + 12, height: CGFloat((shown.count + columns - 1) / columns) * (width * 4 / 3 + 34) + 12), in: folder) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: 12, alignment: .top), count: columns), spacing: 10) {
+                        ForEach(shown) { m in
+                            VStack(alignment: .leading, spacing: 2) {
+                                StrokeStill(report: report, videoURL: store.videoURL(for: record), stroke: stroke, time: 0, mark: m.key)
+                                Text(m.name).font(.caption).lineLimit(1)
+                            }
+                        }
+                    }
+                    .padding(12)
+                }
+                continue
+            }
             guard let tab = DetailTab(rawValue: p[2]), let time = Double(p[3]) else { print("not found: \(name) in \(store.sessions.map { $0.title.replacingOccurrences(of: " ", with: "") + String($0.strokeCount ?? 0) })"); continue }
             let size = p.count > 4 ? p[4].split(separator: "x").compactMap { Double($0) } : [1320, 860]
             store.requestedTab = tab; store.requestedTime = time
@@ -267,6 +361,432 @@ enum Snapshots {
             guard let report = try? AnalysisPipeline.analyze(scan: scan, settings: s) else { print("MARKED \(label): no analysis"); continue }
             print("MARKED \(p[1]), \(label): " + report.strokes.map { "\($0.type.shortName) \($0.ballSpeed.map { "\(Int(($0 * 3.6).rounded()))" } ?? "–")\($0.ballSpeedIsRough == true ? " rough" : "")" }.joined(separator: ", "))
         }
+    }
+
+    /// Drags every grip with the mouse, double-clicks it, and prints what became of the sizes.
+    private static func sizes(_ store: SessionStore, _ size: CGSize, into folder: URL) async {
+        func say(_ s: String) { print("SIZES " + s) }
+        store.layout = LayoutSizes()
+        guard let session = store.sessions.max(by: { ($0.strokeCount ?? 0) < ($1.strokeCount ?? 0) }) else { return say("no session") }
+        func chosen() -> String { AdjustablePart.allCases.compactMap { p in store.layout[p].map { "\(p.rawValue) \(String(format: "%.3f", $0))" } }.joined(separator: ", ") }
+        /// Drags a grip, and says where it went and what is remembered.
+        @MainActor func drag(_ window: NSWindow, _ grip: String, _ dx: CGFloat, _ dy: CGFloat, shot: String? = nil) async {
+            guard let f = Places.all[grip] else { return say("no grip “\(grip)”: \(Places.all.keys.sorted())") }
+            let from = CGPoint(x: f.midX, y: f.midY)
+            await click(window, from, dragTo: CGPoint(x: from.x + dx, y: from.y + dy)); try? await Task.sleep(nanoseconds: 400_000_000)
+            let g = Places.all[grip] ?? .zero
+            say("“\(grip)” by (\(Int(dx)), \(Int(dy))): moved (\(Int(g.midX - f.midX)), \(Int(g.midY - f.midY))), now \(chosen()), details hidden \(store.hidesDetails)")
+            if let shot { await picture(of: window, "sizes-\(shot)", in: folder) }
+        }
+        @MainActor func reset(_ window: NSWindow, _ grip: String) async {
+            guard let f = Places.all[grip] else { return }
+            await doubleClick(window, CGPoint(x: f.midX, y: f.midY)); try? await Task.sleep(nanoseconds: 400_000_000)
+            say("“\(grip)” double-clicked: now \(chosen().isEmpty ? "usual" : chosen()), details hidden \(store.hidesDetails)")
+        }
+        store.requestedTab = .strokes
+        await shoot("sizes-session", size: size, in: folder, before: { window in
+            window.makeKey()
+            await picture(of: window, "sizes-session-usual", in: folder)
+            await drag(window, "the video horizontal", 120, 0, shot: "video-wider")
+            await drag(window, "the video horizontal", 300, 0)
+            await reset(window, "the video horizontal")
+            await drag(window, "the video horizontal", -200, 0, shot: "video-narrower")
+            await drag(window, "the video vertical", 0, 60)
+            await drag(window, "the video vertical", 0, -80, shot: "moments-larger")
+            await drag(window, "the video vertical", 0, 500, shot: "moments-gone")
+            await reset(window, "the video vertical")
+            await reset(window, "the video horizontal")
+            await drag(window, "the video horizontal", 700, 0, shot: "details-gone")
+            await drag(window, "the video horizontal", -500, 0, shot: "details-back")
+            await reset(window, "the video horizontal")
+            for kind in [SizeCommand.Kind.larger, .larger, .larger, .larger, .smaller, .smaller] {
+                store.sizeCommand = SizeCommand(kind: kind); try? await Task.sleep(nanoseconds: 300_000_000)
+                say("menu \(kind): \(chosen()), details hidden \(store.hidesDetails)")
+            }
+            store.layout = LayoutSizes()
+        }) { NavigationStack { SessionDetailView(id: session.id) }.environment(store) }
+        store.requestedTab = .strokes
+        await shoot("sizes-phone", size: CGSize(width: 393, height: 852), in: folder, before: { window in
+            window.makeKey()
+            await drag(window, "the video vertical", 0, -60, shot: "phone-smaller")
+            await drag(window, "the video vertical", 0, 200, shot: "phone-larger")
+            await reset(window, "the video vertical")
+            store.hidesDetails = true; try? await Task.sleep(nanoseconds: 400_000_000)
+            await picture(of: window, "sizes-phone-alone", in: folder)
+            store.hidesDetails = false; try? await Task.sleep(nanoseconds: 400_000_000)
+        }) { NavigationStack { SessionDetailView(id: session.id) }.environment(store) }
+        store.comparison = StrokePair(); store.checkComparison()
+        await shoot("sizes-compare", size: size, in: folder, before: { window in
+            window.makeKey()
+            await drag(window, "the pictures vertical", 0, -200, shot: "compare-smaller")
+            await drag(window, "the pictures vertical", 0, 90)
+            await reset(window, "the pictures vertical")
+            await drag(window, "the pictures vertical", 0, 150, shot: "compare-larger")
+            // Now it is at the lower edge of the window.
+            await scroll(window, CGPoint(x: size.width / 2, y: size.height / 2), by: -300); try? await Task.sleep(nanoseconds: 400_000_000)
+            await reset(window, "the pictures vertical")
+        }) { NavigationStack { CompareView() }.environment(store) }
+        await shoot("sizes-learn", size: CGSize(width: size.width, height: 1500), in: folder, before: { window in
+            window.makeKey()
+            await drag(window, "the film vertical", 0, -200, shot: "film-smaller")
+            await drag(window, "the film vertical", 0, 500, shot: "film-larger")
+            await reset(window, "the film vertical")
+            await drag(window, "the film vertical", 0, -300)
+            await drag(window, "the pictures vertical", 0, 200, shot: "lesson-larger")
+            await scroll(window, CGPoint(x: 20, y: size.height / 2), by: -400); try? await Task.sleep(nanoseconds: 400_000_000)
+            await reset(window, "the pictures vertical")
+        }) { NavigationStack { LearnView() }.environment(store) }
+        store.layout = LayoutSizes()
+        // Remembered after a restart.
+        store.layout[.videoWidth] = 0.61
+        say("after a restart: \(SessionStore().layout[.videoWidth].map { "\($0)" } ?? "forgotten")")
+        store.layout = LayoutSizes()
+    }
+
+    /// Drags the grips of all drawings and pictures of a session, brings back their usual sizes, and clicks the button for a large video.
+    private static func grips(_ store: SessionStore, _ size: CGSize, into folder: URL) async {
+        func say(_ s: String) { print("GRIPS " + s) }
+        guard let session = store.sessions.first(where: { ($0.strokeCount ?? 0) == 8 }) else { return say("no session") }
+        store.layout = LayoutSizes()
+        func chosen() -> String { AdjustablePart.allCases.compactMap { p in store.layout[p].map { "\(p.rawValue) \(String(format: "%.2f", $0))" } }.joined(separator: ", ") }
+        @MainActor func tryAll(_ window: NSWindow, _ page: String, _ names: [String]) async {
+            for name in names {
+                // Into sight.
+                for _ in 0..<12 {
+                    guard let f = Places.all[name] else { break }
+                    if f.midY > 90, f.midY < size.height - 160 { break }
+                    await scroll(window, CGPoint(x: f.midX.clamped(to: 20...(size.width - 20)), y: size.height * 0.7), by: size.height * 0.45 - f.midY); try? await Task.sleep(nanoseconds: 350_000_000)
+                }
+                guard let f = Places.all[name] else { say("\(page): no “\(name)” in \(Places.all.keys.sorted())"); continue }
+                let sideways = name.hasSuffix("horizontal"), from = CGPoint(x: f.midX, y: f.midY)
+                await click(window, from, dragTo: CGPoint(x: from.x + (sideways ? 50 : 0), y: from.y + (sideways ? 0 : 70))); try? await Task.sleep(nanoseconds: 500_000_000)
+                var g = Places.all[name] ?? .zero; let now = chosen(), moved = "(\(Int(g.midX - f.midX)), \(Int(g.midY - f.midY)))"
+                await picture(of: window, "grips-\(page)-\(name.replacingOccurrences(of: " ", with: "-"))", in: folder)
+                // At the end of a page the grip may have left the window.
+                if g.midY > size.height - 10 { await scroll(window, CGPoint(x: g.midX, y: size.height * 0.7), by: -200); try? await Task.sleep(nanoseconds: 350_000_000); g = Places.all[name] ?? .zero }
+                await doubleClick(window, CGPoint(x: g.midX, y: g.midY)); try? await Task.sleep(nanoseconds: 500_000_000)
+                let h = Places.all[name] ?? .zero
+                say("\(page), “\(name)”: dragged (\(sideways ? "50, 0" : "0, 70")), moved \(moved): \(now); double-clicked: (\(Int(h.midX - f.midX)), \(Int(h.midY - f.midY))) \(chosen().isEmpty ? "usual" : chosen())")
+            }
+        }
+        for (tab, names) in [(DetailTab.strokes, ["the pictures horizontal"]), (.serve, ["grip toss", "grip landing"]), (.speed, ["grip speeds", "grip overTime", "grip landing"]), (.movement, ["grip court", "grip overTime"])] {
+            Places.all = [:]
+            store.requestedTab = tab
+            await shoot("grips-\(tab.rawValue)", size: size, in: folder, before: { window in
+                window.makeKey(); try? await Task.sleep(nanoseconds: 1_200_000_000)
+                if tab == .strokes {
+                    guard let f = Places.all["large video"] else { return say("no button for a large video") }
+                    await click(window, CGPoint(x: f.midX, y: f.midY)); try? await Task.sleep(nanoseconds: 900_000_000)
+                    let g = Places.all["large video"] ?? .zero
+                    say("large video: details hidden \(store.hidesDetails), button moved (\(Int(g.midX - f.midX)), \(Int(g.midY - f.midY)))")
+                    await picture(of: window, "grips-large-video", in: folder)
+                    await click(window, CGPoint(x: g.midX, y: g.midY)); try? await Task.sleep(nanoseconds: 900_000_000)
+                    let h = Places.all["large video"] ?? .zero
+                    say("clicked again: details hidden \(store.hidesDetails), button back at its place \(abs(h.midX - f.midX) + abs(h.midY - f.midY) < 1)")
+                }
+                await tryAll(window, tab.rawValue, names)
+            }) { NavigationStack { SessionDetailView(id: session.id) }.environment(store) }
+        }
+        Places.all = [:]
+        await shoot("grips-progress", size: size, in: folder, before: { window in
+            window.makeKey(); try? await Task.sleep(nanoseconds: 1_200_000_000)
+            await tryAll(window, "progress", ["grip progress"])
+        }) { NavigationStack { ProgressOverviewView(includeDemos: false) }.environment(store) }
+        store.layout = LayoutSizes()
+    }
+
+    /// Opens the sheets of a session and of the app, and prints whether they can be made larger, like windows.
+    private static func sheets(_ store: SessionStore, _ size: CGSize, into folder: URL) async {
+        func say(_ s: String) { print("SHEETS " + s) }
+        guard let session = store.sessions.first(where: { ($0.strokeCount ?? 0) == 8 }), let report = store.report(for: session.id) else { return say("no session") }
+        let info = report.video
+        @MainActor func look<V: View>(_ name: String, @ViewBuilder _ sheet: @escaping () -> V) async {
+            await shoot("sheet-\(name)", size: size, in: folder, before: { window in
+                window.makeKey(); try? await Task.sleep(nanoseconds: 1_500_000_000)
+                guard let s = window.attachedSheet else { return say("\(name): no sheet") }
+                func f(_ z: CGSize) -> String { "\(Int(min(99999, z.width)))x\(Int(min(99999, z.height)))" }
+                say("\(name): \(f(s.frame.size)), can be resized \(s.styleMask.contains(.resizable)), from \(f(s.contentMinSize)) to \(f(s.contentMaxSize))")
+                await picture(of: s, "sheet-\(name)-usual", in: folder)
+                // As if a corner had been dragged.
+                var g = s.frame; let larger = CGSize(width: size.width - 60, height: size.height - 80)
+                g.origin.y -= larger.height - g.height; g.origin.x -= (larger.width - g.width) / 2; g.size = larger
+                NotificationCenter.default.post(name: NSWindow.willStartLiveResizeNotification, object: s)
+                s.setFrame(g, display: true); try? await Task.sleep(nanoseconds: 500_000_000)
+                NotificationCenter.default.post(name: NSWindow.didEndLiveResizeNotification, object: s); try? await Task.sleep(nanoseconds: 900_000_000)
+                say("\(name): made larger to \(f(s.frame.size)), not below \(f(s.contentMinSize)), remembered \(store.layout[sheet: name].map(f) ?? "nothing")")
+                await picture(of: s, "sheet-\(name)-larger", in: folder)
+            }) { Color.gray.frame(maxWidth: .infinity, maxHeight: .infinity).sheet(isPresented: .constant(true)) { sheet().environment(store) } }
+            await shoot("sheet-\(name)-again", size: size, in: folder, before: { window in
+                window.makeKey(); try? await Task.sleep(nanoseconds: 1_200_000_000)
+                say("\(name): opened again \(window.attachedSheet.map { "\(Int($0.frame.width))x\(Int($0.frame.height))" } ?? "no sheet")")
+            }) { Color.gray.frame(maxWidth: .infinity, maxHeight: .infinity).sheet(isPresented: .constant(true)) { sheet().environment(store) } }
+        }
+        store.layout = LayoutSizes()
+        defer { store.layout = LayoutSizes() }
+        await look("settings") { SessionSettingsView(record: session) }
+        await look("court") { CourtMarkupView(videoURL: store.videoURL(for: session), info: info, settings: .constant(session.settings), start: report.court?.bestLandmarks() ?? [], moves: report.motion != nil, startTime: report.fixedTime) }
+        await look("player") { PlayerMarkupView(videoURL: store.videoURL(for: session), info: info, settings: .constant(session.settings)) }
+        await look("share") { ShareSheet(record: session, report: report, stroke: nil, kind: .clip) }
+        await look("import") { ImportSetupView(pending: PendingImport(stagedURL: store.videoURL(for: session), originalName: session.title, info: info, settings: session.settings)) }
+    }
+
+    /// Clicks numbers on the compare page, which have to appear on both bodies, and prints what can be read then.
+    private static func compareMarks(_ store: SessionStore, _ size: CGSize, into folder: URL) async {
+        store.comparison = StrokePair(); store.checkComparison()
+        store.requestedMark = .kneeFlexion
+        await shoot("compare-marks", size: size, in: folder, before: { window in
+            window.makeKey()
+            @MainActor func clocks() async -> String { await texts(in: window).map(\.text).filter { $0.hasSuffix("before") || $0.hasSuffix("after") || $0.hasSuffix("the hit") }.joined(separator: " ¦ ") }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            print("MARKS opened with the knee: \(await clocks()); videos at \(PairPlayback.latest?.places ?? "?") from the hit")
+            await picture(of: window, "compare-marks-1-knee", in: folder)
+            await scroll(window, CGPoint(x: size.width / 2, y: size.height - 60), by: -900); try? await Task.sleep(nanoseconds: 500_000_000)
+            await picture(of: window, "compare-marks-2-table", in: folder)
+            for name in ["Contact height", "Shoulder turn", "Backswing"] {
+                guard let row = await texts(in: window).first(where: { $0.text.localizedCaseInsensitiveContains(name) && $0.frame.midY > 60 && $0.frame.midY < size.height - 20 && $0.frame.minX < size.width / 2 }) else { print("MARKS not in sight: \(name)"); continue }
+                await click(window, CGPoint(x: row.frame.midX, y: row.frame.midY)); try? await Task.sleep(nanoseconds: 1_300_000_000)
+                print("MARKS clicked “\(row.text)”: \(await clocks()); videos at \(PairPlayback.latest?.places ?? "?") from the hit")
+                await picture(of: window, "compare-marks-3-\(name.replacingOccurrences(of: " ", with: "-"))", in: folder)
+                break
+            }
+        }) { NavigationStack { CompareView() }.environment(store) }
+    }
+
+    /// Clicks lines that name a measurement, on the overview, the serve page and the page to learn from, and prints what is shown then.
+    private static func lines(_ store: SessionStore, _ size: CGSize, into folder: URL) async {
+        func say(_ s: String) { print("LINES " + s) }
+        /// Clicks the first line whose place begins like this, scrolling down to it if need be. Beside the sidebar the places are a
+        /// little off, so the words in the line say where it is.
+        @MainActor func press(_ window: NSWindow, _ prefix: String, _ words: String, _ shot: String) async {
+            func sought() -> (key: String, value: CGRect)? { Places.all.filter { $0.key.hasPrefix(prefix) }.min { $0.value.minY < $1.value.minY } }
+            for _ in 0..<40 {
+                guard let f = sought()?.value, f.maxY > size.height - 30 else { break }
+                await scroll(window, CGPoint(x: f.midX, y: size.height / 2), by: -min(500, f.maxY - size.height * 0.6)); try? await Task.sleep(nanoseconds: 150_000_000)
+            }
+            guard let place = sought()?.value else { return say("no “\(prefix)”: \(Places.all.keys.sorted())") }
+            await picture(of: window, "lines-\(shot)-before", in: folder)
+            guard let (f, name) = await texts(in: window).filter({ $0.text.localizedCaseInsensitiveContains(words) && abs($0.frame.minX - place.minX) < 60 }).map({ ($0.frame, $0.text) }).min(by: { abs($0.0.midY - place.midY) < abs($1.0.midY - place.midY) }) else { return say("“\(words)” isn't in sight") }
+            await click(window, CGPoint(x: f.midX, y: f.midY)); try? await Task.sleep(nanoseconds: 1_500_000_000)
+            let words = await texts(in: window).filter { $0.frame.midX < size.width * 0.6 || size.width < 700 }.map(\.text)
+            say("clicked “\(name)” at (\(Int(f.minX)), \(Int(f.midY))) → \(words.filter { t in ["before the hit", "after the hit", "°", " cm", "0:", " m"].contains { t.contains($0) } }.prefix(9).joined(separator: " ¦ "))")
+            await picture(of: window, "lines-\(shot)-after", in: folder)
+        }
+        let session = store.sessions.first { !$0.isDemo && $0.strokeCount == 8 } ?? store.sessions.first { $0.demoKind == .rally }
+        if let session {
+            store.open(session.id, tab: .overview)
+            await shoot("lines-overview", size: size, in: folder, before: { w in w.makeKey(); await press(w, "strength", "Shoulder turn", "1-overview") }) { ContentView().environment(store) }
+        }
+        if let serves = store.sessions.first(where: { $0.demoKind == .serves }) {
+            store.open(serves.id, tab: .serve)
+            await shoot("lines-serves", size: size, in: folder, before: { w in w.makeKey(); await press(w, "spread", "Toss height", "2-serves") }) { ContentView().environment(store) }
+        }
+        for (i, name) in ["Knee angle", "Contact height"].enumerated() {
+            LearnView.preview = i == 0 ? .serve : .forehand
+            store.selection = .learn
+            await shoot("lines-learn", size: size, in: folder, before: { w in w.makeKey(); await press(w, "number " + name, name, "\(3 + i)-learn"); say("then: \(store.selection.map { "\($0)" } ?? "?"), \(PairPlayback.latest?.places ?? "no pair")") }) { ContentView().environment(store) }
+        }
+    }
+
+    /// Clicks checks of a stroke, shows one on the video, plays on, goes back and takes it off again. `session`: how many strokes it has.
+    private static func videoMarks(_ store: SessionStore, _ size: CGSize, session count: Int, into folder: URL) async {
+        func say(_ s: String) { print("MARKS " + s) }
+        guard let session = store.sessions.first(where: { $0.strokeCount == count }) else { return say("no session with \(count) strokes") }
+        store.requestedTab = .strokes; store.requestedTime = nil
+        await shoot("video-marks", size: size, in: folder, before: { window in
+            window.makeKey()
+            @MainActor func clock() async -> String { await texts(in: window).first { $0.text.contains("0:") && $0.frame.minX < 300 && $0.frame.midY < size.height * 0.7 }?.text ?? "no clock" }
+            @MainActor func find(_ text: String) async -> [CGRect] { await texts(in: window).filter { $0.text.localizedCaseInsensitiveContains(text) && $0.frame.midY > 0 && $0.frame.midY < size.height }.map(\.frame).sorted { $0.minX < $1.minX } }
+            @MainActor func press(_ text: String, last: Bool = true, off: CGFloat = 0, _ name: String? = nil) async {
+                let all = await find(text)
+                guard let f = last ? all.last : all.first else { return say("not in sight: \(text)") }
+                await click(window, CGPoint(x: f.midX + off, y: f.midY)); try? await Task.sleep(nanoseconds: 1_000_000_000)
+                say("clicked “\(text)”: \(await clock())")
+                if let name { await picture(of: window, "video-marks-\(name)", in: folder) }
+            }
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            // Down to the checks at the moments of the stroke.
+            for _ in 0..<12 where await find("Show on the Video").isEmpty {
+                if let row = (await texts(in: window)).first(where: { $0.text.contains("Knee angle") && !$0.text.contains(":") && $0.frame.midY > 80 && $0.frame.midY < size.height - 260 && $0.frame.minX > size.width / 2 + 200 }) {
+                    say("the check: \(row.text)")
+                    await click(window, CGPoint(x: row.frame.midX, y: row.frame.midY)); try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    await picture(of: window, "video-marks-1-check", in: folder)
+                    break
+                }
+                await scroll(window, CGPoint(x: size.width * 0.78, y: size.height / 2), by: -400); try? await Task.sleep(nanoseconds: 400_000_000)
+            }
+            await press("Show on the Video", "2-video")
+            let marked = await clock()
+            let chip = await find("Knee angle").first ?? .zero
+            say("chip at \(Int(chip.minX)), \(Int(chip.minY))")
+            await key(window, " ", 49); try? await Task.sleep(nanoseconds: 250_000_000)
+            await picture(of: window, "video-marks-3-playing", in: folder)
+            await key(window, " ", 49); try? await Task.sleep(nanoseconds: 700_000_000)
+            say("played on: \(marked) → \(await clock())")
+            await picture(of: window, "video-marks-4-later", in: folder)
+            await click(window, CGPoint(x: chip.midX, y: chip.midY)); try? await Task.sleep(nanoseconds: 800_000_000)
+            say("clicked the label on the video: \(await clock())")
+            await click(window, CGPoint(x: chip.maxX + 24, y: chip.midY)); try? await Task.sleep(nanoseconds: 800_000_000)
+            say("cross clicked: the name stands on the video \((await find("Knee angle")).contains { $0.midX < size.width / 2 } ? "still" : "no longer")")
+        }) { NavigationStack { SessionDetailView(id: session.id) }.environment(store) }
+    }
+
+    /// Goes from a video to the comparison and back, in the whole app, and prints whether everything is where it was.
+    private static func back(_ store: SessionStore, _ size: CGSize, into folder: URL) async {
+        func say(_ s: String) { print("BACK " + s) }
+        guard let session = store.sessions.first(where: { ($0.strokeCount ?? 0) == 8 }) ?? store.sessions.first(where: { ($0.strokeCount ?? 0) > 2 }) else { return say("no session") }
+        store.layout = LayoutSizes()
+        store.open(session.id, tab: .strokes)
+        let label = { (p: StrokePair.Pick?) in store.compared(p).map { "\($0.record.title) \($0.name)" } ?? "nothing" }
+        await shoot("back", size: size, in: folder, before: { window in
+            window.makeKey()
+            @MainActor func press(_ text: String, _ n: Int = 0, wait: UInt64 = 900) async {
+                let found = await texts(in: window).filter { $0.text.localizedCaseInsensitiveContains(text) }.sorted { $0.frame.minX < $1.frame.minX }
+                guard found.indices.contains(n) else { return say("not found: \(text)") }
+                await click(window, CGPoint(x: found[n].frame.midX, y: found[n].frame.midY)); try? await Task.sleep(nanoseconds: wait * 1_000_000)
+            }
+            /// What can be read of the state of the page: the time, the speed, and everything written in the details.
+            @MainActor func state() async -> (clock: String, words: [String]) {
+                let all = await texts(in: window)
+                return (all.first { $0.text.range(of: #"^\d:\d\d\.\d$"#, options: .regularExpression) != nil && $0.frame.midX < size.width * 0.6 }?.text ?? "none", all.filter { $0.frame.minX > size.width * 0.62 }.map(\.text))
+            }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            // A stroke in the middle, slow motion, stopped somewhere, and the page scrolled down.
+            await press("SV 2"); await press("Slow Motion", wait: 1700)
+            await key(window, " ", 49); try? await Task.sleep(nanoseconds: 300_000_000)
+            await scroll(window, CGPoint(x: size.width - 200, y: 600), by: -420); try? await Task.sleep(nanoseconds: 700_000_000)
+            let before = await state()
+            await picture(of: window, "back-1-before", in: folder)
+            say("before: \(before.clock), \(before.words.count) texts: \(before.words.prefix(5).joined(separator: " ¦ "))")
+            // To the comparison by the list at the side: the way back is there, too.
+            await press("Compare", 0); try? await Task.sleep(nanoseconds: 1_200_000_000)
+            say("on Compare: \(store.selection == .compare), came from the video: \(store.cameFrom == .session(session.id)), was at \(store.leftOff?.text ?? "?"), A \(label(store.comparison.a)), B \(label(store.comparison.b))")
+            await picture(of: window, "back-2-compare", in: folder)
+            // Other strokes, and play: with the key that also plays the video behind.
+            await press("Best and weakest"); await press("Backhand")
+            await key(window, " ", 49, wait: 1200)
+            let hidden = await state()
+            say("compared meanwhile: A \(label(store.comparison.a)), B \(label(store.comparison.b)), clock \(hidden.clock)")
+            await press("Back to", 0); try? await Task.sleep(nanoseconds: 900_000_000)
+            let after = await state()
+            await picture(of: window, "back-3-after", in: folder)
+            let same = Set(before.words).intersection(after.words).count
+            say("back on the video: \(store.selection == .session(session.id)), \(before.clock) → \(after.clock), \(same) of \(before.words.count) texts the same")
+            // With the button of a stroke, and back with the command.
+            await scroll(window, CGPoint(x: size.width - 200, y: 600), by: 3000); try? await Task.sleep(nanoseconds: 500_000_000)
+            await press("Compare", 1); try? await Task.sleep(nanoseconds: 1_000_000_000)
+            say("with the button: \(store.selection == .compare), A \(label(store.comparison.a)), B \(label(store.comparison.b)), was at \(store.leftOff?.text ?? "?")")
+            store.goBack(); try? await Task.sleep(nanoseconds: 700_000_000)
+            say("back with the command: \(store.selection == .session(session.id)), clock \((await state()).clock)")
+            // By the list at the side, and there the one that was being looked at.
+            await press("Compare", 0); try? await Task.sleep(nanoseconds: 1_000_000_000)
+            store.compareKind(.forehand); try? await Task.sleep(nanoseconds: 900_000_000)
+            let bar = await texts(in: window).filter { $0.frame.midY < 60 && $0.frame.minX > 260 }.map(\.text)
+            await press("Compare \(store.leftOff?.stroke.flatMap { store.compared($0)?.name } ?? "?")", 0, wait: 1200)
+            say("bar at the top: \(bar.joined(separator: " ¦ ")); its button: A \(label(store.comparison.a)), B \(label(store.comparison.b))")
+            await picture(of: window, "back-5-own", in: folder)
+            store.goBack(); try? await Task.sleep(nanoseconds: 700_000_000)
+            // The key must reach the video in front again.
+            await key(window, " ", 49, wait: 900); await key(window, " ", 49, wait: 200)
+            say("space on the video: clock \((await state()).clock)")
+            // Elsewhere there is nothing to go back to, and a page that is opened again starts afresh.
+            await press("Compare", 0); await press("Home", 0)
+            say("from Compare to Home: way back \(store.cameFrom == nil ? "gone" : "still there")")
+            await press("Compare", 0)
+            say("Compare from Home: way back \(store.cameFrom == nil ? "none" : "there")")
+            store.open(session.id, tab: .overview); try? await Task.sleep(nanoseconds: 1_200_000_000)
+            say("opened again: clock \((await state()).clock), details \((await state()).words.prefix(6).joined(separator: " ¦ "))")
+            // From the page to learn from somebody.
+            store.selection = .learn; try? await Task.sleep(nanoseconds: 2_500_000_000)
+            await scroll(window, CGPoint(x: size.width - 300, y: 600), by: -1150); try? await Task.sleep(nanoseconds: 1_500_000_000)
+            let lesson = await texts(in: window).map(\.text)
+            await press("Play Both"); try? await Task.sleep(nanoseconds: 900_000_000)
+            say("from the lesson: \(store.selection == .compare), A \(label(store.comparison.a)), B \(label(store.comparison.b))")
+            await picture(of: window, "back-4-lesson", in: folder)
+            await press("Back to", 0)
+            let again = await texts(in: window).map(\.text)
+            say("back to the lesson: \(store.selection == .learn), \(Set(lesson).intersection(again).count) of \(lesson.count) texts the same; gone: \(Set(lesson).subtracting(again).joined(separator: " ¦ ")); new: \(Set(again).subtracting(lesson).joined(separator: " ¦ "))")
+            // Deleted behind the comparison.
+            store.open(session.id); try? await Task.sleep(nanoseconds: 800_000_000)
+            await press("Compare", 0)
+            say("way back before deleting: \(store.cameFromTitle ?? "none")")
+        }) { ContentView().environment(store) }
+    }
+
+    /// The same with the pages as they lie on a phone.
+    private static func phoneBack(_ store: SessionStore, into folder: URL) async {
+        func say(_ s: String) { print("PHONE " + s) }
+        let size = CGSize(width: 393, height: 852)
+        guard let session = store.sessions.first(where: { ($0.strokeCount ?? 0) == 8 }) else { return say("no session") }
+        store.layout = LayoutSizes(); store.selection = .home
+        let label = { (p: StrokePair.Pick?) in store.compared(p).map { "\($0.record.title) \($0.name)" } ?? "nothing" }
+        await shoot("phone-back", size: size, in: folder, before: { window in
+            window.makeKey()
+            @MainActor func press(_ text: String, last: Bool = false, wait: UInt64 = 1200) async {
+                let found = await texts(in: window).filter { $0.text.localizedCaseInsensitiveContains(text) }.sorted { $0.frame.minY < $1.frame.minY }
+                guard let f = last ? found.last : found.first else { return say("not found: \(text) in \((await texts(in: window)).map(\.text).joined(separator: " ¦ "))") }
+                await click(window, CGPoint(x: f.frame.midX, y: f.frame.midY)); try? await Task.sleep(nanoseconds: wait * 1_000_000)
+            }
+            @MainActor func state() async -> (clock: String, words: [String]) {
+                let all = await texts(in: window)
+                return (all.first { $0.text.range(of: #"\d:\d\d\.\d"#, options: .regularExpression) != nil && $0.frame.minX < 230 }?.text ?? "none", all.filter { $0.frame.minY > 420 }.map(\.text))
+            }
+            store.open(session.id, tab: .strokes); try? await Task.sleep(nanoseconds: 1_800_000_000)
+            await scroll(window, CGPoint(x: 200, y: 700), by: -330); try? await Task.sleep(nanoseconds: 700_000_000)
+            await key(window, " ", 49); try? await Task.sleep(nanoseconds: 700_000_000); await key(window, " ", 49); try? await Task.sleep(nanoseconds: 500_000_000)
+            let before = await state()
+            await picture(of: window, "phone-back-1-before", in: folder)
+            say("before: \(before.clock), \(before.words.count) texts: \(before.words.prefix(5).joined(separator: " ¦ "))")
+            // To the comparison, like the button of a stroke does it.
+            store.compareNext(to: .init(session: session.id, stroke: store.report(for: session.id)?.strokes.last?.id ?? 0)); store.selection = .compare
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            await picture(of: window, "phone-back-2-compare", in: folder)
+            say("on Compare: A \(label(store.comparison.a)), B \(label(store.comparison.b)), was at \(store.leftOff?.text ?? "?"); at the top: \((await texts(in: window)).filter { $0.frame.midY < 130 }.map(\.text).joined(separator: " ¦ "))")
+            await press("Back to", wait: 1800)
+            let after = await state()
+            await picture(of: window, "phone-back-3-after", in: folder)
+            say("back on the video: \(store.selection == .session(session.id)), \(before.clock) → \(after.clock), \(Set(before.words).intersection(after.words).count) of \(before.words.count) texts the same")
+        }) { PhoneRoot().environment(store) }
+    }
+
+    /// A key, sent to the window like one from the keyboard.
+    private static func key(_ window: NSWindow, _ characters: String, _ code: UInt16, wait: UInt64 = 300) async {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                                        characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) {
+                if type == .keyDown, window.performKeyEquivalent(with: e) { continue }
+                window.sendEvent(e)
+            }
+            try? await Task.sleep(nanoseconds: 40_000_000)
+        }
+        try? await Task.sleep(nanoseconds: wait * 1_000_000)
+    }
+
+    /// Turns the wheel over a place. Less than zero = down the page.
+    private static func scroll(_ window: NSWindow, _ at: CGPoint, by amount: CGFloat) async {
+        guard let host = window.contentView, let frame = Optional(host.bounds) else { return }
+        func scroller(_ v: NSView) -> NSScrollView? {
+            guard v.convert(v.bounds, to: host).contains(CGPoint(x: at.x, y: host.isFlipped ? at.y : frame.height - at.y)) else { return nil }
+            for w in v.subviews.reversed() { if let found = scroller(w) { return found } }
+            if let s = v as? NSScrollView, (s.documentView?.frame.height ?? 0) > s.contentView.bounds.height + 1 { return s }
+            return nil
+        }
+        guard let s = scroller(host), let page = s.documentView else { return print("nothing to scroll at \(at)") }
+        let most = max(0, page.frame.height - s.contentView.bounds.height)
+        s.contentView.scroll(to: CGPoint(x: 0, y: min(most, max(0, s.contentView.bounds.origin.y - amount))))
+        s.reflectScrolledClipView(s.contentView)
+    }
+
+    /// Two clicks in a row at the same place.
+    private static func doubleClick(_ window: NSWindow, _ at: CGPoint) async {
+        let h = window.contentView?.bounds.height ?? 0
+        for n in 1...2 {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let e = NSEvent.mouseEvent(with: type, location: CGPoint(x: at.x, y: h - at.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: type == .leftMouseUp ? 0 : 1) { window.sendEvent(e) }
+                try? await Task.sleep(nanoseconds: 40_000_000)
+            }
+        }
+        try? await Task.sleep(nanoseconds: 120_000_000)
     }
 
     /// Chooses on the compare page with the mouse, and prints what came of it.
@@ -345,12 +865,12 @@ enum Snapshots {
         FilmCard.preview = 0
         await shoot("clicks-film", size: CGSize(width: 1320, height: 860), in: folder, before: { window in
             window.makeKey()
-            let still = await clock(window, "4:16")
+            let still = await clock(window, "4:14")
             await click(window, CGPoint(x: 660, y: 300)); try? await Task.sleep(nanoseconds: 2_500_000_000)
-            let running = await clock(window, "4:16")
+            let running = await clock(window, "4:14")
             await click(window, CGPoint(x: 660, y: 300)); try? await Task.sleep(nanoseconds: 300_000_000)
-            let stopped = await clock(window, "4:16"); try? await Task.sleep(nanoseconds: 1_200_000_000)
-            say("film clicked: \(still) → \(running); clicked again: \(stopped) → \(await clock(window, "4:16"))")
+            let stopped = await clock(window, "4:14"); try? await Task.sleep(nanoseconds: 1_200_000_000)
+            say("film clicked: \(still) → \(running); clicked again: \(stopped) → \(await clock(window, "4:14"))")
         }) { NavigationStack { LearnView() }.environment(store) }
         // The home page: the picture of a session, above its name, and buttons.
         store.selection = .home

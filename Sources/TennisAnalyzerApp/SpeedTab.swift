@@ -78,7 +78,7 @@ struct SpeedBars: View {
         let known = shown.compactMap(speed), top = known.max() ?? 1, average = Stats.mean(known) ?? 0
         let kinds = StrokeType.allCases.filter { t in shown.contains { $0.type == t } }
         VStack(alignment: .leading, spacing: 10) {
-            chart(shown, top: top, average: known.count > 2 ? average : nil)
+            AdjustableHeight(.speeds, "the chart", usual: 170) { chart(shown, top: top, average: known.count > 2 ? average : nil).frame(height: $0) }
             if kinds.count > 1 || known.count > 2 { TypeLegend(types: kinds.count > 1 ? kinds : [], dashed: known.count > 2 ? "Average \(unit.format(average))" : nil) }
         }
     }
@@ -113,7 +113,6 @@ struct SpeedBars: View {
         .chartYAxisLabel(unit.symbol, position: .topLeading)
         .chartXSelection(value: $pointed)
         .onChange(of: pointed) { _, new in if let new, let s = shown.first(where: { label($0) == new }), s.id != selected { Task { @MainActor in session.select(s) } } }
-        .frame(height: 170)
         .accessibilityLabel("Speed of each stroke")
     }
 
@@ -128,18 +127,20 @@ struct HandSpeedChart: View {
 
     var body: some View {
         Card("Hand speed through the video", subtitle: "As the camera sees it. Drag to move through the video.") {
-            Chart {
-                ForEach(report.handSpeedSeries, id: \.t) { p in
-                    LineMark(x: .value("Time", p.t), y: .value(unit.symbol, unit.value(p.v)))
-                        .foregroundStyle(Theme.accent)
-                        .lineStyle(StrokeStyle(lineWidth: 2))
-                        .interpolationMethod(.monotone)
+            AdjustableHeight(.overTime, "the chart", usual: 160) { height in
+                Chart {
+                    ForEach(report.handSpeedSeries, id: \.t) { p in
+                        LineMark(x: .value("Time", p.t), y: .value(unit.symbol, unit.value(p.v)))
+                            .foregroundStyle(Theme.accent)
+                            .lineStyle(StrokeStyle(lineWidth: 2))
+                            .interpolationMethod(.monotone)
+                    }
+                    contactMarks(report)
                 }
-                contactMarks(report)
+                .videoTimeAxis(report, playback)
+                .chartYAxisLabel(unit.symbol, position: .topLeading)
+                .frame(height: height)
             }
-            .videoTimeAxis(report, playback)
-            .chartYAxisLabel(unit.symbol, position: .topLeading)
-            .frame(height: 160)
         }
     }
 }

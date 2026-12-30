@@ -75,25 +75,32 @@ public struct Kinematics: Sendable {
     /// The angle in the picture is only right for a leg seen in profile: one that bends towards the camera looks straight.
     /// How much shorter thigh and shin look than they are tells how far each points out of the picture. The foot stays
     /// about under the body, so the knee sticks out: from hip to knee it goes towards the camera, from knee to foot back again.
-    public func kneeAngle(_ side: Side, _ f: Int) -> Double? {
+    /// Only what is too short for any straight leg counts, see `straightLeg`.
+    public func kneeAngle(_ side: Side, _ f: Int, seenFrom view: CameraView) -> Double? {
         let joints = [Joint.hip(side), .knee(side), .ankle(side)]
         guard joints.allSatisfy({ series.rawConfidence[$0.rawValue][f] > 0 }), let h = series.point(joints[0], f), let k = series.point(joints[1], f),
               let a = series.point(joints[2], f), heightPx[f] > 1 else { return nil }
-        let half = BodyModel.legRatio / 2, thigh = h.distance(to: k) / heightPx[f], shin = k.distance(to: a) / heightPx[f]
+        let thigh = h.distance(to: k) / heightPx[f], shin = k.distance(to: a) / heightPx[f]
         guard thigh + shin > 0.7 * BodyModel.legRatio, let seen = Angle.interior(h, k, a) else { return nil }
-        let depth = max(0, half * half - thigh * thigh).squareRoot() - max(0, half * half - shin * shin).squareRoot()
-        let direct = h.distance(to: a) / heightPx[f], apart = (direct * direct + depth * depth).squareRoot()
-        // Longer than a leg can be: the scale is a little off, and nothing points out of the picture.
-        guard thigh < half || shin < half else { return seen }
-        return min(seen, 2 * Angle.degrees(asin((apart / (2 * half)).clamped(to: 0...1))))
+        // Both as shares of what a straight one shows at least.
+        let half = Self.straightLeg(seenFrom: view) * BodyModel.legRatio / 2, t = min(1, thigh / half), s = min(1, shin / half)
+        let direct = max(0, t * t + s * s - 2 * t * s * cos(Angle.radians(seen))).squareRoot()
+        let depth = max(0, 1 - t * t).squareRoot() - max(0, 1 - s * s).squareRoot()
+        return min(seen, 2 * Angle.degrees(asin(((direct * direct + depth * depth).squareRoot() / 2).clamped(to: 0...1))))
     }
 
+    /// How short a straight leg can look, as a share of its length. During a stroke the feet are far apart. Seen from the side they
+    /// are so towards the camera, too, and both legs lean out of the picture; from behind they stand apart in the picture, and a
+    /// player who has turned for the stroke bends the knees to the side, where the picture shows it. The scale isn't exact either.
+    /// Found on 1100 legs in videos of three cameras against a pose estimate in space: without this the knees seemed bent by 28° more.
+    static func straightLeg(seenFrom view: CameraView) -> Double { view == .side ? 0.86 : 0.8 }
+
     /// Both knees averaged over a few frames, leaving out a leg in the air: that one carries nothing.
-    public func kneeAngle(_ frames: [Int]) -> Double? {
+    public func kneeAngle(_ frames: [Int], seenFrom view: CameraView) -> Double? {
         let found = frames.compactMap { f -> Double? in
             let rows = Side.allCases.map { series.point(.ankle($0), f)?.y ?? -.infinity }
             let legs = zip(Side.allCases, rows).filter { rows.max()! - $1 < Self.stepInPicture * heightPx[f] }
-            return Stats.mean(legs.compactMap { kneeAngle($0.0, f) })
+            return Stats.mean(legs.compactMap { kneeAngle($0.0, f, seenFrom: view) })
         }
         return found.count * 3 >= frames.count ? Stats.median(found) : nil
     }

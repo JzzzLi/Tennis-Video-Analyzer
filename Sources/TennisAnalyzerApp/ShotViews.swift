@@ -100,18 +100,20 @@ struct LandingMap: View {
     var body: some View {
         let landed = landed
         VStack(alignment: .leading, spacing: 10) {
-            GeometryReader { geo in
-                let size = geo.size
-                Canvas { ctx, _ in draw(ctx, size, landed) }
-                    .contentShape(Rectangle())
-                    .onTapGesture { p in
-                        let hit = landed.min { distance(place($0.spot, size), p) < distance(place($1.spot, size), p) }
-                        if let hit, distance(place(hit.spot, size), p) < 30 { session.select(hit.stroke) }
-                    }
+            AdjustableHeight(.landing, "the court", usual: 270, aspect: 2 * Self.half / (to - Self.from)) { height in
+                GeometryReader { geo in
+                    let size = geo.size
+                    Canvas { ctx, _ in draw(ctx, size, landed) }
+                        .contentShape(Rectangle())
+                        .onTapGesture { p in
+                            let hit = landed.min { distance(place($0.spot, size), p) < distance(place($1.spot, size), p) }
+                            if let hit, distance(place(hit.spot, size), p) < 30 { session.select(hit.stroke) }
+                        }
+                }
+                .frame(height: height)
+                .accessibilityElement()
+                .accessibilityLabel(landed.map { "\($0.stroke.type.displayName) \(report.number(of: $0.stroke)): \($0.stroke.landingText(.kmh) ?? "")" }.joined(separator: ", "))
             }
-            .frame(height: 270)
-            .accessibilityElement()
-            .accessibilityLabel(landed.map { "\($0.stroke.type.displayName) \(report.number(of: $0.stroke)): \($0.stroke.landingText(.kmh) ?? "")" }.joined(separator: ", "))
             FlowRow(spacing: 14) {
                 ForEach(StrokeType.allCases.filter { t in landed.contains { $0.stroke.type == t } }) { t in
                     HStack(spacing: 5) { Circle().fill(Theme.color(for: t)).frame(width: 9, height: 9); Text(t.displayName) }

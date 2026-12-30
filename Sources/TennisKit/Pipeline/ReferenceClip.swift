@@ -32,6 +32,9 @@ public struct ReferenceClip: Codable, Sendable, Equatable {
     public var strokes: [AnalysisSettings.KnownStroke]?
     /// Where the lines of the court are in one of its pictures, if they were marked by hand.
     public var court: CourtCalibration?
+    /// How much the lens takes in across the long side of the picture, degrees, where no court tells: from the stands people film
+    /// with a long one.
+    public var fieldOfView: Double?
     /// False if the ball is a blur in front of the crowd, so that nothing useful comes from looking for it.
     public var ball: Bool?
     public var credit: Credit?
@@ -47,6 +50,7 @@ public struct ReferenceClip: Codable, Sendable, Equatable {
         s.playerHintTime = playerTime
         s.knownStrokes = strokes
         s.court = court
+        if let fieldOfView { s.lensFieldOfViewDegrees = fieldOfView }
         s.trackBall = ball ?? true
         return s
     }

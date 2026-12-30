@@ -10,6 +10,8 @@ enum ServeAnalyzer {
     struct Result {
         var detail: ServeDetail
         var values: [MetricKey: Double]
+        /// In which picture each value can be seen, video time.
+        var sights: [MetricKey: Sight]
         var moments: [KeyMoment]
         /// First and last moment of the serve, video time.
         var start: Double, end: Double
@@ -22,11 +24,17 @@ enum ServeAnalyzer {
                         toss: TossFlight?, timeScale: Double, court: CourtScene? = nil) -> Result? {
         let n = kin.frameCount, c = w.contact, nd = d.opposite
         guard n > 5, c > 3, c < n, kin.heightPx[c].isFinite, kin.heightPx[c] > 1 else { return nil }
-        var v: [MetricKey: Double] = [:]
+        var v: [MetricKey: Double] = [:], sights: [MetricKey: Sight] = [:]
         let contactTime = kin.times[c]
+        /// - Parameter t: real time, like all times in here.
+        func sight(_ t: Double, from: Double? = nil, onBall: Bool? = nil) -> Sight { Sight(time: t * timeScale, from: from.map { $0 * timeScale }, onBall: onBall) }
         func frame(_ t: Double) -> Int { kin.series.frame(at: t) }
         func span(_ from: Double, _ to: Double) -> ClosedRange<Int> { let a = max(0, min(n - 1, frame(from))); return a...max(a, min(n - 1, frame(to))) }
         func typical(_ r: ClosedRange<Int>, _ value: (Int) -> Double?) -> Double? { Stats.median(r.compactMap(value)) }
+        /// The moment in which a value taken from several pictures can be seen best.
+        func shown(_ x: Double, _ r: ClosedRange<Int>, _ value: (Int) -> Double?) -> Double? {
+            MetricExtractor.frame(showing: x, in: r.compactMap { f in value(f).map { (f, $0) } }).map { kin.times[$0] }
+        }
 
         // ---- When: the deepest knee bend, from which the legs push up.
         let release = toss?.releaseTime
@@ -72,6 +80,8 @@ enum ServeAnalyzer {
             detail.tossTimes = times.map { $0 * timeScale }
             detail.ballPeak = toss.peakTime <= contactTime ? toss.peak : toss.position(at: contactTime)
             v[.tossPeak] = (groundY - detail.ballPeak!.y) / scale
+            sights[.tossPeak] = sight(min(toss.peakTime, contactTime), onBall: true)
+            sights[.tossDrop] = sight(contactTime, from: min(toss.peakTime, contactTime), onBall: true)
             if toss.releaseSeen { v[.tossTime] = contactTime - from }
             // The flight after the hit shows where the racket met the ball; else the end of the toss does, unless the
             // ball went so high that hardly anything of its fall is in the picture.
@@ -82,6 +92,7 @@ enum ServeAnalyzer {
         }
         if let hit = detail.contactPoint, let h = groundHeight(of: hit, at: c, kin: kin) {
             v[.ballContactHeight] = h
+            for key in [MetricKey.ballContactHeight, .tossSide, .tossInFront] { sights[key] = sight(contactTime, onBall: true) }
             if feetSeen {
                 position(of: hit, footX: footX, scale: scale, geometry: g, dominant: d, into: &v)
                 if let court, let row = typical(waiting, { foot($0)?.y }) {
@@ -95,13 +106,17 @@ enum ServeAnalyzer {
         if kin.observed(.wrist(nd), span(contactTime - 1.2, contactTime - 0.2)) >= 0.3,
            let top = armRange.compactMap({ kin.height(.wrist(nd), $0) }).max() {
             v[.tossHeight] = top
+            sights[.tossHeight] = shown(top, armRange) { kin.height(.wrist(nd), $0) }.map { sight($0) }
             if toss == nil, let peak = armRange.max(by: { (kin.height(.wrist(nd), $0) ?? -9) < (kin.height(.wrist(nd), $1) ?? -9) }) {
                 v[.serveRhythm] = contactTime - kin.times[peak]
             }
         }
 
         // ---- Trophy position.
-        if let knee = kneeAngle(around, kin: kin) { v[.kneeFlexion] = knee }
+        if let knee = kneeAngle(around, kin: kin, view: g.view) {
+            v[.kneeFlexion] = knee
+            sights[.kneeFlexion] = sight(shown(knee, around) { kin.kneeAngle([$0], seenFrom: g.view) } ?? loadTime)
+        }
         let armSeen = kin.observed(.elbow(d), around) >= 0.4
         // The elbow belongs on the line through both shoulders. The more that line tilts, the lower that is.
         let width = kin.trueShoulderWidth * BodyModel.torsoRatio
@@ -109,25 +124,43 @@ enum ServeAnalyzer {
             guard let a = kin.height(.shoulder(nd), f), let b = kin.height(.shoulder(d), f) else { return nil }
             return ((a - b) / width).clamped(to: -1...1)
         }
-        if armSeen, let e = typical(around, { f -> Double? in
+        func raised(_ f: Int) -> Double? {
             guard let a = kin.height(.elbow(d), f), let b = kin.height(.shoulder(d), f), let slope = tilt(f) else { return nil }
             return a - b + BodyModel.upperArmRatio * slope
-        }) { v[.trophyElbow] = e }
+        }
+        if armSeen, let e = typical(around, raised) {
+            v[.trophyElbow] = e
+            sights[.trophyElbow] = sight(shown(e, around, raised) ?? loadTime)
+        }
+        func bend(_ f: Int) -> Double? {
+            guard let s = kin.series.point(.shoulder(d), f), let e = kin.series.point(.elbow(d), f), let h = kin.series.point(.wrist(d), f) else { return nil }
+            return Angle.interior(s, e, h)
+        }
         if armSeen, kin.observed(.wrist(d), around) >= 0.4,
            let open = typical(around, { kin.shoulderWidth[$0].isFinite ? kin.shoulderWidth[$0] / kin.trueShoulderWidth : nil }), open > 0.75,
-           let angle = typical(around, { f -> Double? in
-               guard let s = kin.series.point(.shoulder(d), f), let e = kin.series.point(.elbow(d), f), let h = kin.series.point(.wrist(d), f) else { return nil }
-               return Angle.interior(s, e, h)
-           }) { v[.trophyElbowAngle] = angle }
+           let angle = typical(around, bend) {
+            v[.trophyElbowAngle] = angle
+            sights[.trophyElbowAngle] = sight(shown(angle, around, bend) ?? loadTime)
+        }
         // How much higher the tossing shoulder is than the hitting one, at its most.
-        let lean = span(loadTime - 0.2, loadTime + 0.1).compactMap { f in tilt(f).map { Angle.degrees(asin($0)) } }
-        if lean.count >= 3 { v[.shoulderTilt] = Stats.percentile(lean, 85) }
+        func lean(_ f: Int) -> Double? { tilt(f).map { Angle.degrees(asin($0)) } }
+        let near = span(loadTime - 0.2, loadTime + 0.1), leans = near.compactMap(lean)
+        if leans.count >= 3, let most = Stats.percentile(leans, 85) {
+            v[.shoulderTilt] = most
+            sights[.shoulderTilt] = sight(shown(most, near, lean) ?? loadTime)
+        }
 
         // ---- Leg drive: how far and how fast the hips come up, and whether the feet leave the ground.
         if feetSeen {
             if let low = typical(span(loadTime - 0.03, loadTime + 0.03), { kin.height(.root, $0) }),
-               let top = span(contactTime - 0.03, contactTime + 0.1).compactMap({ kin.height(.root, $0) }).max() { v[.legDrive] = max(0, top - low) }
-            if let air = jump(contact: c, load: load, kin: kin) { v[.jump] = air }
+               let top = span(contactTime - 0.03, contactTime + 0.1).compactMap({ kin.height(.root, $0) }).max() {
+                v[.legDrive] = max(0, top - low)
+                sights[.legDrive] = shown(top, span(contactTime - 0.03, contactTime + 0.1)) { kin.height(.root, $0) }.map { sight($0, from: loadTime) }
+            }
+            if let air = jump(contact: c, load: load, kin: kin) {
+                v[.jump] = air
+                sights[.jump] = sight(contactTime)
+            }
         }
         v[.driveTime] = contactTime - loadTime
 
@@ -137,12 +170,16 @@ enum ServeAnalyzer {
         if kin.observed(.wrist(d), after) >= 0.4,
            let low = after.min(by: { (kin.height(.wrist(d), $0) ?? 9) < (kin.height(.wrist(d), $1) ?? 9) }), let h = kin.height(.wrist(d), low) {
             v[.serveFinishHeight] = h
+            sights[.serveFinishHeight] = sight(kin.times[low])
             finish = low
         }
         if facing != 0, g.sideness > 0.4 {
             let before = typical(span(loadTime - 0.1, loadTime + 0.05)) { kin.series.point(.root, $0)?.x }
             let landed = kin.times[n - 1] >= contactTime + 0.35 ? typical(span(contactTime + 0.3, contactTime + 0.45)) { kin.series.point(.root, $0)?.x } : nil
-            if let before, let landed { v[.intoCourt] = (landed - before) * facing / scale / g.sideness }
+            if let before, let landed {
+                v[.intoCourt] = (landed - before) * facing / scale / g.sideness
+                sights[.intoCourt] = sight(kin.times[frame(contactTime + 0.375)], from: loadTime)
+            }
         }
 
         // ---- The moments worth a look.
@@ -154,7 +191,7 @@ enum ServeAnalyzer {
         moments.append(KeyMoment(kind: .drop, time: kin.times[drop ?? max(load + 1, frame(contactTime - 0.1))] * timeScale))
         moments.append(KeyMoment(kind: .contact, time: contactTime * timeScale))
         moments.append(KeyMoment(kind: .finish, time: kin.times[finish] * timeScale))
-        return Result(detail: detail, values: v, moments: moments, start: moments[0].time, end: max(kin.times[finish], kin.times[w.end]) * timeScale)
+        return Result(detail: detail, values: v, sights: sights, moments: moments, start: moments[0].time, end: max(kin.times[finish], kin.times[w.end]) * timeScale)
     }
 
     // MARK: Pieces
@@ -232,8 +269,8 @@ enum ServeAnalyzer {
     }
 
     /// Both knees averaged; if neither leg is seen well, from how far the hips have come down.
-    static func kneeAngle(_ range: ClosedRange<Int>, kin: Kinematics) -> Double? {
-        if let seen = kin.kneeAngle(Array(range)) { return seen }
+    static func kneeAngle(_ range: ClosedRange<Int>, kin: Kinematics, view: CameraView) -> Double? {
+        if let seen = kin.kneeAngle(Array(range), seenFrom: view) { return seen }
         guard Side.allCases.contains(where: { kin.observed(.ankle($0), range) >= 0.4 && kin.observed(.hip($0), range) >= 0.4 }),
               let e = Stats.median(range.compactMap { kin.legExtension.at($0).isFinite ? kin.legExtension[$0] : nil }) else { return nil }
         // Hips–ankle distance against straight legs. The feet are apart, so the legs are a little longer than high.

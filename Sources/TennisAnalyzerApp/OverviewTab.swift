@@ -33,11 +33,13 @@ struct OverviewTab: View {
             headline
             ballSpeeds
             if record.roleModel == nil {
-                let points = QualityScorer.focusPoints(report.strokes, limit: 3)
+                let points = QualityScorer.workPoints(report.strokes, limit: 4)
                 if points.isEmpty { nothingWrong } else { FocusCard(report: report, points: points) }
             }
             strengths
+            TurnCard(report: report)
             kinds
+            ChecksCard(report: report)
         }
         numbers
         if !session.isFixed { NotesCard(record: record) }
@@ -57,29 +59,41 @@ struct OverviewTab: View {
     // MARK: Headline
 
     private var headline: some View {
-        Card {
-            HStack(alignment: .center, spacing: 18) {
-                ScoreRing(score: report.summary.overallScore, label: "of 100", size: 116)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(sentence).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                    ForEach(report.summary.categoryScores) { c in
-                        HStack(spacing: 8) {
-                            Text(c.category.displayName).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8).frame(width: 104, alignment: .leading)
-                            ScoreBar(score: c.score)
-                            Text("\(Int(c.score.rounded()))").font(.figure(14)).frame(width: 26, alignment: .trailing)
-                        }
-                        .accessibilityElement(children: .combine)
+        let scores = report.scoreSummary
+        return Card {
+            HStack(alignment: .center, spacing: 14) {
+                ScoreRing(score: report.summary.overallScore, label: "Overall", size: 94)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Average of \(Format.count(report.strokes.count, "stroke"))").font(.headline)
+                    if let technique = scores.technique {
+                        Text("Measured technique \(Int(technique.rounded()))/100").font(.callout).monospacedDigit()
                     }
-                }
+                    if scores.evidenceCount > 0 {
+                        Text("\(Format.count(scores.evidenceCount, "rating")) limited by tracking").font(.caption).foregroundStyle(Theme.court)
+                    }
+                    if scores.missCount > 0 {
+                        Text(scores.missCount == 1 ? "1 rating limited by a likely miss" : "\(scores.missCount) ratings limited by likely misses").font(.caption).foregroundStyle(Theme.poor)
+                    }
+                    if scores.unmeasuredCount > 0 {
+                        Text("No reliable checks on \(Format.count(scores.unmeasuredCount, "stroke"))").font(.caption).foregroundStyle(.secondary)
+                    }
+                }.fixedSize(horizontal: false, vertical: true)
             }
-            if record.roleModel == nil {
-                Text("The score says how many of your body’s positions are where good players have them. Pace, depth and steadiness don’t count, so a high score doesn’t mean there is nothing left to gain.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(sentence).font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            ForEach(report.summary.categoryScores) { c in
+                HStack(spacing: 8) {
+                    Text(c.category.displayName).font(.caption).foregroundStyle(.secondary).frame(width: 112, alignment: .leading)
+                    ScoreBar(score: c.score)
+                    Text("\(Int(c.score.rounded()))").font(.figure(14)).frame(width: 26, alignment: .trailing)
+                }.accessibilityElement(children: .combine)
             }
+            Text("Phase averages use visible checks. Overall averages the final stroke ratings, including any limits on individual shots.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button("See stroke breakdowns") { session.open(.strokes) }.buttonStyle(QuietButtonStyle())
         }
     }
 
-    /// No measurement is far enough off for advice: the finer points show next to somebody better.
+    /// No measurement is far enough off for advice, not even in a few strokes: the finer points show next to somebody better.
     private var nothingWrong: some View {
         Card("What to work on") {
             Text("Nothing the camera shows is clearly off in this video. The finer points come out next to a professional.").font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -90,10 +104,13 @@ struct OverviewTab: View {
     private var sentence: String {
         let all = report.summary.categoryScores
         if record.roleModel != nil { return "What the app measures when \(record.roleModel?.shortName ?? "a role model") plays." }
-        guard let best = all.max(by: { $0.score < $1.score }), let worst = all.min(by: { $0.score < $1.score }), best.score - worst.score >= 8 else {
-            return report.summary.overallScore >= 85 ? "Sound technique throughout." : report.summary.overallScore >= 70 ? "Good technique without one weak spot." : "Solid ground to build on, with something to gain everywhere."
+        guard let best = all.max(by: { $0.score < $1.score }), let worst = all.min(by: { $0.score < $1.score }) else {
+            return "There were too few visible checks to compare phases."
         }
-        return worst.score >= 80 ? "Strong all round. \(worst.category.displayName) has the most room left." : "\(best.category.displayName) is your strength. \(worst.category.displayName) needs the most work."
+        if worst.score.rounded() >= 90 { return "All measured phases averaged 90 or above." }
+        if best.score - worst.score < 8 { return "The measured phases scored similarly. Individual shots show where points were lost." }
+        let lead = best.score.rounded() >= 85 ? "\(best.category.displayName) was a strength." : "\(best.category.displayName) scored highest."
+        return "\(lead) Review \(worst.category.displayName.lowercased()) first."
     }
 
     // MARK: The ball
@@ -130,15 +147,23 @@ struct OverviewTab: View {
     @ViewBuilder private var strengths: some View {
         let points = QualityScorer.strongPoints(report.strokes, limit: 3)
         if !points.isEmpty {
-            Card(record.roleModel == nil ? "What already works" : "What to look at") {
+            Card(record.roleModel == nil ? "What already works" : "What to look at", subtitle: "Averages. \(tapVerb) a line to see it on the body, in a stroke that shows it best.") {
                 ForEach(points) { p in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good)
-                        Text("\(p.key.displayName)") + Text("  \(p.type.displayName)").foregroundStyle(.secondary)
-                        Spacer(minLength: 8)
-                        Text(p.key.format(p.average, height: report.heightMeters, speed: unit)).fontWeight(.semibold).monospacedDigit()
+                    let example = report.strokes.first { $0.id == p.example }.flatMap { report.highlight(p.key, of: $0) == nil ? nil : $0 }
+                    Button { if let example { session.mark(example, p.key) } } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good)
+                            Text("\(p.key.displayName)") + Text("  \(p.type.displayName)").foregroundStyle(.secondary)
+                            Spacer(minLength: 8)
+                            Text(p.key.format(p.average, height: report.heightMeters, speed: unit)).fontWeight(.semibold).monospacedDigit()
+                            Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary).opacity(example == nil ? 0 : 1)
+                        }
+                        .font(.callout)
+                        .contentShape(Rectangle())
                     }
-                    .font(.callout)
+                    .buttonStyle(.plain)
+                    .allowsHitTesting(example != nil)
+                    .findable("strength \(p.id)")
                     .accessibilityElement(children: .combine)
                 }
             }

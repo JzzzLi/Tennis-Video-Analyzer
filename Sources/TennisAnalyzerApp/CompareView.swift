@@ -4,51 +4,87 @@ import TennisKit
 
 /// Two strokes side by side, in step with each other: the hit happens at the same moment in both.
 struct CompareView: View {
+    static let title = "Compare"
     @Environment(SessionStore.self) private var store
     @State private var playback = PairPlayback()
     @State private var layers: OverlayRenderer.Layers = [.body, .ball, .swing]
     @State private var mirrored = false
 
     var body: some View {
-        let a = store.compared(store.comparison.a), b = store.compared(store.comparison.b), videos = store.comparable
-        GeometryReader { geo in
-            let isNarrow = geo.size.width < 640, edge: CGFloat = isNarrow ? 14 : 20
-            ScrollView {
-                VStack(alignment: .leading, spacing: isNarrow ? 12 : 14) {
-                    if videos.isEmpty {
-                        nothingYet
-                    } else {
-                        KindBar(videos: videos, selected: store.comparison.type) { store.compareKind($0) }
-                        ideas
-                        HStack(alignment: .top, spacing: isNarrow ? 8 : 12) {
-                            SideChooser(side: .a, item: a, isNarrow: isNarrow)
-                            SideChooser(side: .b, item: b, isNarrow: isNarrow)
-                        }
-                        stage(a, b, pane(in: geo.size, edge: edge, isNarrow: isNarrow))
-                        if let a, let b {
-                            ComparisonTable(a: a, b: b)
-                            Text(a.report.cameraView == b.report.cameraView
-                                 ? "Both were filmed from the same direction, so the numbers can be compared."
-                                 : "These were filmed from different directions. Some measurements depend on that, so compare the numbers with care.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .padding(edge)
-                .frame(maxWidth: 1080 + 2 * edge)
-                .frame(maxWidth: .infinity)
-            }
+        VStack(spacing: 0) {
+            if store.cameFrom != nil { WayBack() }
+            page
         }
         .background(Theme.canvas)
-        .navigationTitle("Compare")
+        .navigationTitle(Self.title)
+    }
+
+    private var page: some View {
+        let a = store.compared(store.comparison.a), b = store.compared(store.comparison.b), videos = store.comparable
+        let marks = MetricKey.allCases.filter { k in [a, b].contains { $0?.shows(k) == true } }
+        return GeometryReader { geo in
+            let isNarrow = geo.size.width < 640, edge: CGFloat = isNarrow ? 14 : 20, (pane, heights) = pane(in: geo.size, edge: edge, isNarrow: isNarrow)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: isNarrow ? 12 : 14) {
+                        if videos.isEmpty {
+                            nothingYet
+                        } else {
+                            KindBar(videos: videos, selected: store.comparison.type) { store.compareKind($0) }
+                            ideas
+                            HStack(alignment: .top, spacing: isNarrow ? 8 : 12) {
+                                SideChooser(side: .a, item: a, isNarrow: isNarrow)
+                                SideChooser(side: .b, item: b, isNarrow: isNarrow)
+                            }
+                            VStack(spacing: 0) {
+                                stage(a, b, pane, marks)
+                                ResizeGrip(axis: .vertical, name: "the pictures", size: pane.height, range: heights) { setHeight($0, in: geo.size) }
+                                    .padding(.bottom, -8)
+                            }
+                            .id(Self.pictures)
+                            .background { GeometryReader { g in Color.clear.onAppear { place.isSeen = isSeen(g, geo) }.onChange(of: isSeen(g, geo)) { _, new in place.isSeen = new } } }
+                            if let a, let b {
+                                ComparisonTable(a: a, b: b, marks: marks, mark: playback.mark) { key in
+                                    playback.show(key, a, b)
+                                    // From further down the pictures can't be seen.
+                                    if !place.isSeen { glide { scroll.scrollTo(Self.pictures, anchor: .top) } }
+                                }
+                                Text(a.report.cameraView == b.report.cameraView
+                                     ? "Both were filmed from the same direction, so the numbers can be compared."
+                                     : "These were filmed from different directions. Some measurements depend on that, so compare the numbers with care.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .padding(edge)
+                    // Larger pictures may need a wider page.
+                    .frame(maxWidth: max(1080, 2 * pane.width + 34) + 2 * edge)
+                    .frame(maxWidth: .infinity)
+                }
+                .coordinateSpace(.named(Self.page))
+            }
+            .onChange(of: store.sizeCommand) { _, new in if let new { setHeight(heights.fitting(new.applied(to: pane.height)), in: geo.size) } }
+        }
         .onAppear { store.checkComparison() }
         .onDisappear { playback.unload() }
         .task(id: LoadID(a: store.comparison.a, b: store.comparison.b, madeA: a?.report.createdAt, madeB: b?.report.createdAt)) {
             // A left-hander next to a right-hander: in a mirror both hit with the same hand.
             if let a, let b { mirrored = a.report.handedness != b.report.handedness }
-            playback.load(a, b, at: store.requestedMoment ?? .contact)
+            playback.load(a, b, at: store.requestedMoment ?? .contact, showing: store.requestedMark)
             store.requestedMoment = nil
+            store.requestedMark = nil
         }
+    }
+
+    private static let page = "page", pictures = "pictures"
+    /// Whether both pictures are in the window. It changes while the page is scrolled, and nothing has to be drawn again for it.
+    private final class Place { var isSeen = true }
+    @State private var place = Place()
+
+    private func isSeen(_ pictures: GeometryProxy, _ window: GeometryProxy) -> Bool {
+        let frame = pictures.frame(in: .named(Self.page))
+        // The controls below them may be cut off.
+        return frame.minY > -20 && frame.maxY < window.size.height + 110
     }
 
     private struct LoadID: Equatable { var a: StrokePair.Pick?; var b: StrokePair.Pick?; var madeA: Date?; var madeB: Date? }
@@ -110,22 +146,31 @@ struct CompareView: View {
 
     // MARK: The two videos
 
-    /// The size of each picture. Everything from the choice down to the controls fits into the window, if it isn't very low.
-    private func pane(in window: CGSize, edge: CGFloat, isNarrow: Bool) -> CGSize {
-        let width = max(80, (min(1080, window.width - 2 * edge) - 24 - 10) / 2), full = width / 0.8
-        return CGSize(width: width, height: isNarrow ? full : min(full, max(300, window.height - 408)))
+    /// The size of each picture, and how high it can be. Unless the player wants it otherwise, everything from the choice down to
+    /// the controls fits into the window, if it isn't very low.
+    private func pane(in window: CGSize, edge: CGFloat, isNarrow: Bool) -> (size: CGSize, heights: ClosedRange<CGFloat>) {
+        func width(_ page: CGFloat) -> CGFloat { max(80, (min(page, window.width - 2 * edge) - 24 - 10) / 2) }
+        let usual = width(1080), full = usual / 0.8, all = width(.infinity)
+        // Nothing is gained by pictures that don't fit into the window, or are much higher than wide.
+        let heights: ClosedRange<CGFloat> = .sizes(isNarrow ? 140 : 200, min(all / 0.55, max(300, window.height - 120)))
+        let height = store.layout[.comparison].map { $0 * window.height } ?? (isNarrow ? full : min(full, max(300, window.height - 408)))
+        let fitting = heights.fitting(height).rounded()
+        return (CGSize(width: min(all, max(usual, fitting * 0.8)).rounded(.down), height: fitting), heights)
     }
 
-    private func stage(_ a: ComparedStroke?, _ b: ComparedStroke?, _ size: CGSize) -> some View {
+    /// Nil = back to the usual size.
+    private func setHeight(_ new: CGFloat?, in window: CGSize) { store.layout[.comparison] = new.map { $0 / max(1, window.height) } }
+
+    private func stage(_ a: ComparedStroke?, _ b: ComparedStroke?, _ size: CGSize, _ marks: [MetricKey]) -> some View {
         // In steps, so that the pictures don't change with every point the window grows.
         let aspect = Double((size.width / size.height * 20).rounded() / 20)
-        let crops: (a: CGRect, b: CGRect)? = a.flatMap { a in b.map { AnalysisReport.closeUps((a.report, a.stroke), ($0.report, $0.stroke), aspect: aspect) } }
+        let crops: (a: CGRect, b: CGRect)? = a.flatMap { a in b.map { AnalysisReport.closeUps((a.report, a.stroke), ($0.report, $0.stroke), showing: playback.mark, aspect: aspect) } }
         return VStack(spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 pane(.a, a, playback.a, crops?.a, size, aspect, mirrored: false)
                 pane(.b, b, playback.b, crops?.b, size, aspect, mirrored: mirrored)
             }
-            PairControls(playback: playback, layers: $layers, mirrored: $mirrored, a: a, b: b).disabled(a == nil && b == nil)
+            PairControls(playback: playback, layers: $layers, mirrored: $mirrored, a: a, b: b, marks: marks).disabled(a == nil && b == nil)
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.stage))
@@ -136,7 +181,8 @@ struct CompareView: View {
         ZStack {
             Color.black
             if let item {
-                CroppedPlayer(item: item, side: side, crop: crop ?? item.report.closeUp(of: item.stroke, aspect: aspect) ?? CGRect(origin: .zero, size: item.report.video.displaySize), layers: layers)
+                CroppedPlayer(item: item, side: side, crop: crop ?? item.report.closeUp(of: item.stroke, aspect: aspect) ?? CGRect(origin: .zero, size: item.report.video.displaySize), layers: layers,
+                              mark: playback.mark, isPlaying: playback.isPlaying, isMirrored: mirrored)
                     .scaleEffect(x: mirrored ? -1 : 1)
             } else {
                 Text("Choose video \(which.letter) above").font(.callout).foregroundStyle(.secondary)
@@ -145,9 +191,55 @@ struct CompareView: View {
         .frame(height: size.height)
         .frame(maxWidth: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(alignment: .topLeading) { LetterBadge(side: which).padding(8) }
+        // On a small picture there are the feet at the bottom.
+        .overlay(alignment: .topLeading) {
+            HStack(spacing: 6) {
+                LetterBadge(side: which)
+                if size.width < 240, let item { SideClock(item: item, side: side, isShort: true) }
+            }
+            .padding(8)
+        }
         .overlay(alignment: .bottomLeading) {
-            if let item { SideClock(item: item, side: side).padding(8) }
+            if size.width >= 240, let item { SideClock(item: item, side: side).padding(8) }
+        }
+    }
+}
+
+/// Leads from the comparison back to the video it was opened from, exactly to where the player was.
+private struct WayBack: View {
+    @Environment(SessionStore.self) private var store
+
+    private var place: (text: String, stroke: StrokePair.Pick?)? {
+        if case .session? = store.cameFrom { return store.leftOff }
+        return nil
+    }
+
+    var body: some View {
+        // Where there is little room, the way back comes first.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { back; was; Spacer(minLength: 0); compare }
+            HStack(spacing: 12) { back; Spacer(minLength: 0); compare }
+            HStack(spacing: 12) { back; Spacer(minLength: 0) }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(Theme.raised)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private var back: some View {
+        Button { store.goBack() } label: { Label("Back to \(store.cameFromTitle ?? "the video")", systemImage: "chevron.left").lineLimit(1) }
+            .buttonStyle(AccentButtonStyle())
+            .help("Back to where you left off")
+    }
+
+    @ViewBuilder private var was: some View {
+        if let place { Text("You were at \(place.text)").font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+    }
+
+    /// Whoever comes here by the list at the side may want just the stroke they were looking at.
+    @ViewBuilder private var compare: some View {
+        if let pick = place?.stroke, store.comparison.a != pick, store.comparison.b != pick, let stroke = store.compared(pick) {
+            Button("Compare \(stroke.name)") { store.compareNext(to: pick) }.buttonStyle(QuietButtonStyle()).fixedSize()
         }
     }
 }
@@ -250,6 +342,8 @@ struct ComparedStroke {
     var name: String { "\(stroke.type.displayName) \(report.number(of: stroke))" }
     /// How many seconds of the video one real second takes.
     var factor: Double { max(1, report.settings.slowMotionFactor) }
+    /// Whether it can be seen on the body what was measured.
+    func shows(_ key: MetricKey) -> Bool { report.highlight(key, of: stroke) != nil }
 }
 
 /// Which of the two.
@@ -429,6 +523,7 @@ struct VideoChooser: View {
     /// Why a video can't be compared; nil = it can.
     private func reason(_ r: SessionRecord) -> String? {
         switch r.status {
+        case .review: return "Waiting for rally review"
         case .analyzing: return "Still being analyzed"
         case .failed: return "Its analysis didn’t finish"
         case .ready: return !store.hasVideo(r.id) ? "The video was removed" : (r.strokeCount ?? 0) == 0 ? "No strokes in it" : nil
@@ -525,6 +620,9 @@ private struct CroppedPlayer: View {
     let side: PairPlayback.Side
     let crop: CGRect
     let layers: OverlayRenderer.Layers
+    let mark: MetricKey?
+    let isPlaying: Bool
+    let isMirrored: Bool
     /// Until the player has its first picture. It knows what it shows: the pane may have another shape, or another stroke, by now.
     @State private var poster: (id: PosterID, image: CGImage)?
 
@@ -540,7 +638,9 @@ private struct CroppedPlayer: View {
                 PlayerSurface(player: side.player)
                     .frame(width: video.width * k, height: video.height * k)
                     .offset(x: -crop.minX * k, y: -crop.minY * k)
-                OverlayCanvas(report: item.report, time: { side.time }, layers: layers, crop: crop)
+                // The letter and the clock lie on top of it.
+                OverlayCanvas(report: item.report, time: { side.time }, layers: layers, crop: crop, mark: mark.map { BodyMark(stroke: item.stroke.id, key: $0) },
+                              isPlaying: isPlaying, isMirrored: isMirrored, margin: 34)
                     .frame(width: crop.width * k, height: crop.height * k)
             }
             .frame(width: crop.width * k, height: crop.height * k, alignment: .topLeading)
@@ -549,22 +649,24 @@ private struct CroppedPlayer: View {
         }
         .allowsHitTesting(false)
         .task(id: id) {
-            let image = await Stills.shared.image(item.videoURL, at: item.stroke.contactTime, crop: crop, size: item.report.video.displaySize, longSide: 900)
+            let image = await Stills.shared.image(item.videoURL, at: id.time, crop: crop, size: item.report.video.displaySize, longSide: 900)
             if !Task.isCancelled { poster = image.map { (id, $0) } }
         }
         .accessibilityLabel("\(item.name) of \(item.record.title)")
     }
-    private var id: PosterID { PosterID(url: item.videoURL, time: item.stroke.contactTime, crop: crop) }
+    private var id: PosterID { PosterID(url: item.videoURL, time: side.opening, crop: crop) }
     private struct PosterID: Hashable { var url: URL, time: Double, crop: CGRect }
 }
 
 private struct SideClock: View {
     let item: ComparedStroke
     let side: PairPlayback.Side
+    /// Only the time.
+    var isShort = false
     var body: some View {
         let t = side.time
         HStack(spacing: 6) {
-            if let phase = item.stroke.phase(at: t) { Text(phase).fontWeight(.semibold) }
+            if !isShort, let phase = item.stroke.phase(at: t) { Text(phase).fontWeight(.semibold) }
             Text(item.report.beforeHit(t, item.stroke)).monospacedDigit().foregroundStyle(.white.opacity(0.8))
         }
         .font(.caption)
@@ -588,6 +690,8 @@ final class PairPlayback {
         let player = AVPlayer()
         /// Video time shown at the moment, s.
         var time = 0.0
+        /// The one it opened with.
+        fileprivate(set) var opening = 0.0
         @ObservationIgnored var contact = 0.0
         @ObservationIgnored var factor = 1.0
         @ObservationIgnored var duration = 0.0
@@ -605,21 +709,34 @@ final class PairPlayback {
     }
 
     let a = Side(), b = Side()
+    #if DEBUG
+    /// For development checks: a window that isn't on the screen shows no video.
+    static weak var latest: PairPlayback?
+    var places: String { sides.map { String(format: "%+.2f s", ($0.player.currentTime().seconds - $0.contact) / $0.factor) }.joined(separator: " and ") }
+    #endif
     /// Real seconds from the hit.
     private(set) var t = 0.0
     private(set) var isPlaying = false
     /// Which key moment both are stopped at.
     private(set) var moment: KeyMoment.Kind?
+    /// The measurement that is shown on both bodies.
+    var mark: MetricKey?
     var rate = 0.25 { didSet { if isPlaying { play() } } }
     private(set) var range = -1.5...0.8
     private(set) var frame = 1.0 / 60
 
     @ObservationIgnored private var run = 0
     @ObservationIgnored private var isSeeking = false
+    @ObservationIgnored private var isOpening = false
     private var sides: [Side] { [a, b] }
 
-    func load(_ first: ComparedStroke?, _ second: ComparedStroke?, at kind: KeyMoment.Kind = .contact) {
+    func load(_ first: ComparedStroke?, _ second: ComparedStroke?, at kind: KeyMoment.Kind = .contact, showing key: MetricKey? = nil) {
         pause()
+        #if DEBUG
+        Self.latest = self
+        #endif
+        isOpening = true
+        defer { isOpening = false }
         var low = -0.8, high = 0.5
         for (side, item) in [(a, first), (b, second)] {
             if let observer = side.observer { side.player.removeTimeObserver(observer); side.observer = nil }
@@ -641,7 +758,11 @@ final class PairPlayback {
         }
         range = max(-4, low)...min(3, high)
         frame = 1 / max(24, [first, second].compactMap { $0 }.map { $0.report.video.frameRate * $0.factor }.min() ?? 60)
-        show(kind, first, second)
+        // With another stroke the player still wants to see the same.
+        if let key = key ?? mark, [first, second].contains(where: { $0?.shows(key) == true }) { show(key, first, second) } else {
+            mark = nil
+            show(kind, first, second)
+        }
     }
 
     func unload() {
@@ -726,11 +847,24 @@ final class PairPlayback {
 
     /// Stops each at its own key moment, even if one gets there earlier than the other.
     func show(_ kind: KeyMoment.Kind, _ first: ComparedStroke?, _ second: ComparedStroke?) {
-        pause()
         moment = kind
-        let at = (first?.stroke.moment(kind)?.time, second?.stroke.moment(kind)?.time)
+        stop(first?.stroke.moment(kind)?.time, second?.stroke.moment(kind)?.time)
+    }
+
+    /// Shows a measurement on both bodies, each in the picture in which it was made.
+    func show(_ key: MetricKey, _ first: ComparedStroke?, _ second: ComparedStroke?) {
+        moment = nil
+        mark = key
+        stop(first.flatMap { $0.report.sightTime(key, of: $0.stroke) }, second.flatMap { $0.report.sightTime(key, of: $0.stroke) })
+    }
+
+    /// Stops each at its own time; nil = at the same time from the hit as the other.
+    private func stop(_ first: Double?, _ second: Double?) {
+        pause()
+        let at = (first, second)
         if let x = at.0 { t = ((x - a.contact) / a.factor).clamped(to: range) } else if let y = at.1 { t = ((y - b.contact) / b.factor).clamped(to: range) }
         let places = (at.0 ?? a.videoTime(t), at.1 ?? b.videoTime(t))
+        if isOpening { (a.opening, b.opening) = places }
         Task {
             async let one: Void = a.seek(places.0)
             async let two: Void = b.seek(places.1)
@@ -745,29 +879,54 @@ private struct PairControls: View {
     @Binding var mirrored: Bool
     let a: ComparedStroke?
     let b: ComparedStroke?
+    /// What can be shown on at least one of the two bodies.
+    let marks: [MetricKey]
 
     private var kinds: [KeyMoment.Kind] {
         let all = [a, b].compactMap { $0?.stroke.keyMoments }
         return KeyMoment.Kind.allCases.filter { k in !all.isEmpty && all.allSatisfy { $0.contains { $0.kind == k } } }
     }
 
+    @ViewBuilder private var menu: some View {
+        if !marks.isEmpty { MarkMenu(playback: playback, a: a, b: b, marks: marks) }
+    }
+
+    private var moments: some View {
+        HStack(spacing: 6) {
+            ForEach(kinds, id: \.self) { k in
+                let on = playback.moment == k
+                Button { playback.show(k, a, b) } label: {
+                    Text(KeyMoment(kind: k, time: 0).title).font(.subheadline.weight(on ? .semibold : .medium)).lineLimit(1).fixedSize()
+                        .foregroundStyle(on ? AnyShapeStyle(.black) : AnyShapeStyle(.primary))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Capsule().fill(on ? AnyShapeStyle(Theme.ball) : AnyShapeStyle(Color.white.opacity(0.10))))
+                }
+                .buttonStyle(.plain)
+                .help("Stop both at this moment, each at its own time")
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .id(k)
+            }
+        }
+    }
+
+    /// More than fit next to each other: the chosen one is always in sight.
+    private var slidingMoments: some View {
+        ScrollViewReader { scroll in
+            ScrollView(.horizontal, showsIndicators: hasSidewaysBar) { moments }
+                .onAppear { if let k = playback.moment { scroll.scrollTo(k, anchor: .center) } }
+                .onChange(of: playback.moment) { _, new in if let new { scroll.scrollTo(new, anchor: .center) } }
+        }
+    }
+
     var body: some View {
         VStack(spacing: 10) {
-            ScrollView(.horizontal, showsIndicators: hasSidewaysBar) {
-                HStack(spacing: 6) {
-                    ForEach(kinds, id: \.self) { k in
-                        let on = playback.moment == k
-                        Button { playback.show(k, a, b) } label: {
-                            Text(KeyMoment(kind: k, time: 0).title).font(.subheadline.weight(on ? .semibold : .medium))
-                                .foregroundStyle(on ? AnyShapeStyle(.black) : AnyShapeStyle(.primary))
-                                .padding(.horizontal, 12).padding(.vertical, 6)
-                                .background(Capsule().fill(on ? AnyShapeStyle(Theme.ball) : AnyShapeStyle(Color.white.opacity(0.10))))
-                        }
-                        .buttonStyle(.plain)
-                        .help("Stop both at this moment, each at its own time")
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                    }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { moments; Spacer(minLength: 0); menu }
+                VStack(alignment: .leading, spacing: 10) {
+                    ViewThatFits(in: .horizontal) { moments; slidingMoments }
+                    menu
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 8) {
                 button("chevron.left", "Previous picture") { playback.show(playback.t - playback.frame) }
@@ -830,6 +989,47 @@ private struct PairControls: View {
     }
 }
 
+/// Chooses what is shown on both bodies.
+private struct MarkMenu: View {
+    @Bindable var playback: PairPlayback
+    let a: ComparedStroke?
+    let b: ComparedStroke?
+    let marks: [MetricKey]
+
+    var body: some View {
+        let mark = playback.mark
+        HStack(spacing: 0) {
+            Menu {
+                Picker("Show on the body", selection: Binding(get: { mark }, set: { if let key = $0 { playback.show(key, a, b) } else { playback.mark = nil } })) {
+                    Text("Nothing").tag(MetricKey?.none)
+                    ForEach(marks, id: \.self) { Text($0.displayName).tag(MetricKey?.some($0)) }
+                }
+                .pickerStyle(.inline).labelsHidden()
+            } label: {
+                HStack(spacing: 7) {
+                    MarkDot(isOn: mark != nil)
+                    Text(mark?.displayName ?? "Show on body").font(.subheadline.weight(mark == nil ? .medium : .semibold)).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.white.opacity(0.7))
+                }
+                .padding(.leading, 11).padding(.trailing, mark == nil ? 11 : 4).frame(height: 30).contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .help("Shows on both bodies what was measured, each at its own time")
+            if mark != nil {
+                Button { playback.mark = nil } label: {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.8)).frame(width: 28, height: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Take the mark off the pictures")
+                .accessibilityLabel("Take the mark off the pictures")
+            }
+        }
+        .fixedSize()
+        .background(Capsule(style: .circular).fill(Color.white.opacity(0.10)))
+        .overlay(Capsule(style: .circular).strokeBorder(Theme.mark.opacity(mark == nil ? 0.45 : 0.9), lineWidth: 1))
+    }
+}
+
 /// Moves both videos. The mark in the middle part is the hit.
 private struct PairSlider: View {
     let playback: PairPlayback
@@ -860,6 +1060,10 @@ private struct PairSlider: View {
 private struct ComparisonTable: View {
     let a: ComparedStroke
     let b: ComparedStroke
+    /// What can be shown on the bodies, and what is.
+    let marks: [MetricKey]
+    let mark: MetricKey?
+    let show: (MetricKey) -> Void
     @Environment(\.speedUnit) private var unit
 
     private struct Row: Identifiable { var id: String { key.rawValue }; var key: MetricKey; var a: Metric?; var b: Metric? }
@@ -873,9 +1077,9 @@ private struct ComparisonTable: View {
     }
 
     var body: some View {
-        let scored = rows.filter { $0.a?.score != nil || $0.b?.score != nil }
+        let scored = rows.filter { r in r.a?.score != nil || r.b?.score != nil || QualityScorer.belongs(r.key, to: a.stroke.type) }
         let both = scored.filter { $0.a != nil && $0.b != nil }, rest = scored.filter { $0.a == nil || $0.b == nil }
-        Card("In numbers", subtitle: "Bold is clearly better") {
+        Card("In numbers", subtitle: "Bold is clearly better." + (marks.isEmpty ? "" : " \(tapVerb) a line with a pink circle to see it on both bodies.")) {
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 9) {
                 GridRow {
                     Text("")
@@ -904,12 +1108,19 @@ private struct ComparisonTable: View {
     private struct Cell { var text: String; var score: Double?; var isOnTarget: Bool? }
 
     private func line(_ r: Row) -> some View {
-        line(r.key.displayName, cell(r.a, a), cell(r.b, b), note: target(r))
+        let notes = [target(r), why(r)].compactMap { $0 }
+        return line(r.key.displayName, cell(r.a, a), cell(r.b, b), note: notes.isEmpty ? nil : notes.joined(separator: ". "), key: marks.contains(r.key) ? r.key : nil)
     }
 
     private func cell(_ m: Metric?, _ item: ComparedStroke) -> Cell {
         let height = item.report.heightMeters
         return Cell(text: m?.text(height: height, speed: unit) ?? "–", score: m?.score, isOnTarget: m?.isOnTarget(height: height, speed: unit))
+    }
+
+    /// Why it could be measured in only one of them.
+    private func why(_ r: Row) -> String? {
+        guard (r.a == nil) != (r.b == nil) else { return nil }
+        return (r.a == nil ? a : b).stroke.unmeasured?.first { $0.key == r.key }.map { "Not in \(r.a == nil ? "A" : "B"): \($0.text)" }
     }
 
     /// Targets grow with the player: two players of different height each have their own.
@@ -930,28 +1141,36 @@ private struct ComparisonTable: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder private func line(_ name: String, _ x: Cell, _ y: Cell, note: String? = nil) -> some View {
+    /// - Parameter key: what to show on the bodies with a click; nil = there is nothing to show.
+    @ViewBuilder private func line(_ name: String, _ x: Cell, _ y: Cell, note: String? = nil, key: MetricKey? = nil) -> some View {
+        let isMarked = key != nil && key == mark
         Divider()
         GridRow(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.callout)
-                if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
+            Group {
+                if let key {
+                    Button { show(key) } label: { MeasureName(name: name, note: note, canShow: true, isMarked: isMarked) }
+                        .buttonStyle(.plain)
+                        .help("Show it on both bodies")
+                        .accessibilityAddTraits(isMarked ? .isSelected : [])
+                } else { MeasureName(name: name, note: note, canShow: false, hasDots: !marks.isEmpty) }
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: 260, alignment: .leading)
-            value(x, better: isBetter(x.score, y.score))
-            value(y, better: isBetter(y.score, x.score))
+            .frame(maxWidth: 280, alignment: .leading)
+            value(x, better: isBetter(x.score, y.score), isMarked: isMarked).onTapGesture { if let key { show(key) } }
+            value(y, better: isBetter(y.score, x.score), isMarked: isMarked).onTapGesture { if let key { show(key) } }
         }
     }
 
     private func isBetter(_ x: Double?, _ y: Double?) -> Bool { x.flatMap { x in y.map { x > $0 + 5 } } ?? false }
 
-    private func value(_ cell: Cell, better: Bool) -> some View {
+    private func value(_ cell: Cell, better: Bool, isMarked: Bool) -> some View {
         HStack(spacing: 6) {
             if cell.score != nil { CheckIcon(score: cell.score, isOnTarget: cell.isOnTarget).font(.callout) }
-            Text(cell.text).font(.callout.weight(better ? .bold : .regular)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+            if isMarked, cell.text != "–" { MarkedValue(text: cell.text, isMarked: true) } else {
+                Text(cell.text).font(.callout.weight(better ? .bold : .regular)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }

@@ -228,15 +228,18 @@ public enum StrokeClassifier {
 
     /// Largest distance (body heights) between the hand's position (relative to the hips)
     /// during the preparation and at contact.
-    static func backswingSize(_ w: SwingWindow, kin: Kinematics, side: Side) -> Double? {
+    static func backswingSize(_ w: SwingWindow, kin: Kinematics, side: Side) -> Double? { backswing(w, kin: kin, side: side)?.size }
+
+    /// The same, and the frame in which the hand is that far away.
+    static func backswing(_ w: SwingWindow, kin: Kinematics, side: Side) -> (size: Double, frame: Int)? {
         guard let wc = kin.series.point(.wrist(side), w.contact), let rc = kin.series.point(.root, w.contact),
               kin.heightPx[w.contact] > 1 else { return nil }
         let atContact = (wc - rc) / kin.heightPx[w.contact]
-        var best: Double? = nil
+        var best: (size: Double, frame: Int)? = nil
         for f in w.start...w.contact {
             guard let wr = kin.series.point(.wrist(side), f), let rt = kin.series.point(.root, f), kin.heightPx[f] > 1 else { continue }
             let d = ((wr - rt) / kin.heightPx[f]).distance(to: atContact)
-            best = max(best ?? 0, d)
+            if d > best?.size ?? -1 { best = (d, f) }
         }
         return best
     }

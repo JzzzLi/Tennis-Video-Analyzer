@@ -17,7 +17,7 @@ public struct PoseSeries: Sendable {
 
     public var frameCount: Int { times.count }
 
-    public init(frames: [Skeleton?], times: [Double], sampleRate: Double) {
+    public init(frames: [Skeleton?], times: [Double], sampleRate: Double, editFrames: [Int] = []) {
         precondition(frames.count == times.count)
         self.times = times
         self.sampleRate = sampleRate
@@ -38,8 +38,6 @@ public struct PoseSeries: Sendable {
             if sk[.neck] == nil, let n = sk.neckPoint { px[Joint.neck.rawValue][f] = n.x; py[Joint.neck.rawValue][f] = n.y }
             if sk[.root] == nil, let r = sk.rootPoint { px[Joint.root.rawValue][f] = r.x; py[Joint.root.rawValue][f] = r.y }
         }
-        rawConfidence = conf
-
         // Typical body size (px) for scale-aware outlier thresholds.
         var torso: [Double] = []
         for f in 0..<n {
@@ -49,8 +47,10 @@ public struct PoseSeries: Sendable {
         }
         let bodyPx = (Stats.median(torso) ?? 100) / BodyModel.torsoRatio
 
-        breaks = Self.cuts(px: px, py: py, times: times, bodyPx: bodyPx)
+        breaks = Set(Self.cuts(px: px, py: py, times: times, bodyPx: bodyPx)).union(editFrames.filter { $0 > 0 && $0 < n }).sorted()
         let parts = zip([0] + breaks, breaks + [n]).map { $0..<$1 }.filter { !$0.isEmpty }
+        Self.joinHands(&px, &py, &conf, parts: parts, longest: Int((0.4 * sampleRate).rounded()), near: 0.15 * bodyPx)
+        rawConfidence = conf
 
         let maxGap = max(2, Int((0.25 * sampleRate).rounded()))
         let fastJoints: Set<Joint> = [.leftWrist, .rightWrist, .leftElbow, .rightElbow]
@@ -78,6 +78,30 @@ public struct PoseSeries: Sendable {
             }
         }
         self.px = done.map(\.x); self.py = done.map(\.y); self.vx = done.map(\.vx); self.vy = done.map(\.vy)
+    }
+
+    /// On a two-handed stroke both hands are on one racket, right beside each other. In the fast part of the swing often only one of
+    /// them is told apart: the other one is still beside it, if it was there before and is there again afterwards.
+    static func joinHands(_ x: inout [[Double]], _ y: inout [[Double]], _ confidence: inout [[Float]], parts: [Range<Int>], longest: Int, near: Double) {
+        for (lost, seen) in [(Joint.leftWrist.rawValue, Joint.rightWrist.rawValue), (Joint.rightWrist.rawValue, Joint.leftWrist.rawValue)] {
+            func apart(_ f: Int) -> Vec2 { Vec2(x[lost][f] - x[seen][f], y[lost][f] - y[seen][f]) }
+            for part in parts {
+                var f = part.lowerBound + 1
+                while f < part.upperBound {
+                    guard x[lost][f].isNaN, x[lost][f - 1].isFinite else { f += 1; continue }
+                    let first = f
+                    while f < part.upperBound, x[lost][f].isNaN { f += 1 }
+                    guard f < part.upperBound, f - first <= longest else { continue }
+                    let before = apart(first - 1), after = apart(f), there = (first..<f).filter { x[seen][$0].isFinite }
+                    guard before.isFinite, after.isFinite, before.length < near, after.length < near, 2 * there.count > f - first else { continue }
+                    for k in there {
+                        let q = Double(k - first + 1) / Double(f - first + 1), off = before * (1 - q) + after * q
+                        x[lost][k] = x[seen][k] + off.x; y[lost][k] = y[seen][k] + off.y
+                        confidence[lost][k] = 0.6 * confidence[seen][k]
+                    }
+                }
+            }
+        }
     }
 
     /// Where the video was cut: from one picture to the next the whole trunk is somewhere else, and it stays there.

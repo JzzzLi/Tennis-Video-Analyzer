@@ -12,6 +12,7 @@ struct VideoSettings: View {
     var name: String?
     /// The video was removed: what was found of the court when it was read. Nil = the video is there.
     var known: CourtSearch?
+    var game = false
     @State private var found = CourtSearch.looking
     @State private var pointing = false
     @State private var showsGuide = false
@@ -34,9 +35,11 @@ struct VideoSettings: View {
         } else {
             Notice("The video was removed, so the court can’t be marked and nobody can be pointed out in it. Everything else can be changed.", symbol: "film")
         }
-        Card("What’s in the video?") {
-            ChoiceBar(choices: [(nil, "Everything"), (.serves, "Serves only"), (.rally, "No serves")], selection: $settings.content)
-            Text(contentNote).font(.caption).foregroundStyle(.secondary)
+        if !game {
+            Card("What’s in the video?") {
+                ChoiceBar(choices: [(nil, "Everything"), (.serves, "Serves only"), (.rally, "No serves")], selection: $settings.content)
+                Text(contentNote).font(.caption).foregroundStyle(.secondary)
+            }
         }
         Card("Where did the camera stand?", subtitle: check == nil ? "\(tapVerb) a position, or leave it to the app" : "Worked out from the lines of the court") {
             let plan = FilmingPlan(use: check?.place.map { .result($0) } ?? .choosing($settings.cameraView)).frame(width: 210)
@@ -265,6 +268,8 @@ struct ImportSetupView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var settings: AnalysisSettings
     @State private var title: String
+    @State private var playOnly = false
+    @State private var playOptions = PlayOptions()
     @State private var isModel: Bool
     @State private var name: String
 
@@ -292,6 +297,14 @@ struct ImportSetupView: View {
                                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }
+                    Card("What to analyze") {
+                        ChoiceBar(choices: [(false, "Full video"), (true, "Play only")], selection: $playOnly)
+                        if playOnly {
+                            Text("Scan the full recording, then review, adjust or add rallies before analyzing the clips you keep.")
+                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            PlayOptionsView(options: $playOptions)
+                        }
+                    }
                     Card("Who is playing?") {
                         ChoiceBar(choices: [(false, "Me"), (true, "Somebody to learn from")], selection: $isModel)
                         if isModel {
@@ -299,9 +312,11 @@ struct ImportSetupView: View {
                             Text("It is shown under “Learn from a Pro” and next to your strokes, and doesn’t count as one of your sessions.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    VideoSettings(settings: $settings, videoURL: pending.stagedURL, info: pending.info, name: model?.shortName)
+                    VideoSettings(settings: $settings, videoURL: pending.stagedURL, info: pending.info, name: model?.shortName,
+                                  game: playOnly && playOptions.mode == .game)
                 }
                 .padding(20)
+                .sheetColumn()
             }
             .background(Theme.canvas)
             .onChange(of: isModel) { _, new in
@@ -317,16 +332,18 @@ struct ImportSetupView: View {
                         dismiss()
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("Analyze", action: analyze) }
+                ToolbarItem(placement: .confirmationAction) { Button(playOnly ? "Find Rallies" : "Analyze", action: analyze) }
             }
         }
         .interactiveDismissDisabled()
-        .sheetSize(width: 540...600, height: 600...800)
+        .sheetSize("import", width: 540...600, height: 600...800)
     }
 
     private func analyze() {
         var p = pending
         p.settings = settings
+        p.playOnly = playOnly ? playOptions : nil
+        if playOnly && playOptions.mode == .game { p.settings.content = nil }
         p.roleModel = model
         if model == nil {
             store.profile.heightCm = settings.playerHeightCm
@@ -366,6 +383,7 @@ struct SessionSettingsView: View {
                     }
                 }
                 .padding(20)
+                .sheetColumn()
             }
             .background(Theme.canvas)
             .navigationTitle("Settings of This Video")
@@ -380,7 +398,7 @@ struct SessionSettingsView: View {
             }
         }
         .task { info = try? await VideoFrameReader.info(for: store.videoURL(for: record)) }
-        .sheetSize(width: 540...600, height: 560...760)
+        .sheetSize("settings", width: 540...600, height: 560...760)
     }
 }
 
@@ -440,7 +458,7 @@ struct PlayerMarkupView: View {
             guard !Task.isCancelled, let picture = await Stills.shared.image(videoURL, at: time, longSide: 1600), !Task.isCancelled else { return }
             image = picture
         }
-        .sheetSize(width: 720...900, height: 540...660)
+        .sheetSize("player", width: 720...900, height: 540...660)
     }
 
     private var picture: some View {
@@ -466,5 +484,27 @@ struct PlayerMarkupView: View {
             }
         }
         .accessibilityLabel("Picture of the video to point yourself out in")
+    }
+}
+
+struct PlayOptionsView: View {
+    @Binding var options: PlayOptions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Play mode", selection: $options.mode) {
+                ForEach(PlayCut.Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden()
+            Text(options.mode == .game
+                 ? "Each rally starts with a serve. Keep both baselines in view and track the ball for automatic scoring. Review uncertain points or choose No-Ad in the scorecard."
+                 : "Keep active exchanges and drills, including rallies that start without a serve.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            Picker("Time around shots", selection: $options.pacing) {
+                ForEach(PlayCut.Pacing.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden()
+            Text("Tight trims closer to play. Relaxed includes more preparation and recovery.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Toggle("Crossfade picture and sound", isOn: $options.smooth)
+        }
     }
 }

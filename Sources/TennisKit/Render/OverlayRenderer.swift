@@ -61,16 +61,29 @@ public enum OverlayRenderer {
     }
 
     /// Draws a text label with a dark rounded background (context must be y-down).
-    public static func drawLabel(_ ctx: CGContext, text: String, at p: CGPoint, fontSize: CGFloat) {
-        let font = CTFontCreateWithName("Helvetica-Bold" as CFString, fontSize, nil)
-        let attrs: [NSAttributedString.Key: Any] = [
-            NSAttributedString.Key(kCTFontAttributeName as String): font,
-            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1),
-        ]
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
-        let bounds = CTLineGetImageBounds(line, ctx)
+    /// - Parameter edges: what can be seen of the picture. There the label moves away from an edge that would cut it, and gets smaller
+    ///   if it is too long.
+    public static func drawLabel(_ ctx: CGContext, text: String, at place: CGPoint, fontSize wanted: CGFloat, inside edges: CGRect? = nil) {
+        func set(_ size: CGFloat) -> (line: CTLine, width: CGFloat) {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil),
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1),
+            ]))
+            return (line, CTLineGetImageBounds(line, ctx).width)
+        }
+        var fontSize = wanted, (line, width) = set(wanted)
+        // With the dark ground around it, and as much space again to the edges.
+        if let edges, width + 1.6 * wanted > edges.width {
+            fontSize = wanted * max(0.3, edges.width / (width + 1.6 * wanted))
+            (line, width) = set(fontSize)
+        }
         let pad = fontSize * 0.4
-        let box = CGRect(x: p.x - pad, y: p.y - fontSize - pad * 0.6, width: bounds.width + 2 * pad, height: fontSize + 1.4 * pad)
+        var p = place, box = CGRect(x: p.x - pad, y: p.y - fontSize - pad * 0.6, width: width + 2 * pad, height: fontSize + 1.4 * pad)
+        if let room = edges?.insetBy(dx: pad, dy: pad), !room.isNull {
+            let x = max(room.minX, min(box.minX, room.maxX - box.width)), y = max(room.minY, min(box.minY, room.maxY - box.height))
+            p = CGPoint(x: p.x + x - box.minX, y: p.y + y - box.minY)
+            box.origin = CGPoint(x: x, y: y)
+        }
         ctx.saveGState()
         ctx.setFillColor(CGColor(gray: 0, alpha: 0.6))
         ctx.addPath(CGPath(roundedRect: box, cornerWidth: pad, cornerHeight: pad, transform: nil))
@@ -153,8 +166,19 @@ public enum OverlayRenderer {
     /// - Parameters:
     ///   - scale: how much larger than usual to draw, for pictures that show only a part of the frame.
     ///   - speed: the unit the ball's speed is written in.
+    ///   - mark: a measurement to show on the body, and how: everything else then steps back.
     public static func draw(_ ctx: CGContext, report: AnalysisReport, time: Double, videoSize: CGSize, layers: Layers = .all, scale: CGFloat = 1,
-                            speed: SpeedUnit = .kmh) {
+                            speed: SpeedUnit = .kmh, mark: (highlight: BodyHighlight, text: String?, style: MarkStyle)? = nil) {
+        if let mark {
+            ctx.saveGState()
+            ctx.setAlpha(0.42)
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            draw(ctx, report: report, time: time, videoSize: videoSize, layers: layers.intersection([.body, .ball]), scale: scale, speed: speed)
+            ctx.endTransparencyLayer()
+            ctx.restoreGState()
+            drawHighlight(ctx, mark.highlight, text: mark.text, style: mark.style)
+            return
+        }
         let unit = CGFloat(max(1, min(videoSize.width, videoSize.height) / 540)) * scale
         let stroke = report.stroke(at: time)
         let flying = report.flight(at: time)
@@ -169,15 +193,28 @@ public enum OverlayRenderer {
             if layers.contains(.label), let s = stroke ?? flying, let box = sk.boundingBox {
                 var text = "\(s.type.displayName)  \(Int(s.score.rounded()))/100"
                 if s.id == flying?.id, let ball = s.ballSpeedText(speed) { text += "  \(ball)" }
-                drawLabel(ctx, text: text, at: CGPoint(x: box.minX, y: max(30 * unit, box.minY - 14 * unit)), fontSize: 18 * unit)
+                let picture = CGRect(origin: .zero, size: videoSize), seen = ctx.boundingBoxOfClipPath.intersection(picture)
+                drawLabel(ctx, text: text, at: CGPoint(x: box.minX, y: max(30 * unit, box.minY - 14 * unit)), fontSize: 18 * unit, inside: seen.isEmpty ? picture : seen)
             }
         }
         if layers.contains(.ball) { drawBallTrail(ctx, trail: report.ballTrail(at: time), isSeen: report.isBallSeen(at: time), unit: unit) }
     }
 }
 
-/// Writes a copy of the video with the analysis overlay burned in (for sharing / review), with its sound.
+/// Writes a copy of the video with the selected overlays burned in.
 public enum OverlayVideoExporter {
+
+    /// The app draws the same board as the player, once per change of score.
+    /// Keep only the current image, even on a long, high-resolution match.
+    public struct Scoreboard: Sendable {
+        let match: MatchTimeline
+        let render: @MainActor @Sendable (MatchCard, MatchScore, CGSize) -> CGImage?
+
+        public init(match: MatchTimeline, render: @escaping @MainActor @Sendable (MatchCard, MatchScore, CGSize) -> CGImage?) {
+            self.match = match
+            self.render = render
+        }
+    }
 
     /// The sound of a video, decoded and written again (AAC), so that any kind of recording works.
     private final class SoundTrack {
@@ -235,7 +272,18 @@ public enum OverlayVideoExporter {
         public var layers: OverlayRenderer.Layers = .all
         /// The unit the ball's speed is written in.
         public var speedUnit: SpeedUnit = .kmh
+        fileprivate var play: (cut: PlayCut?, scoreboard: Scoreboard?)?
         public init() {}
+
+        /// Pass nil for an already edited movie. Its frames, audio and report
+        /// already include the reviewed trims and transitions.
+        public static func playOnly(cut: PlayCut? = nil, scoreboard: Scoreboard? = nil,
+                                    layers: OverlayRenderer.Layers = []) -> Options {
+            var o = Options()
+            o.layers = layers
+            o.play = (cut, scoreboard)
+            return o
+        }
 
         /// One stroke in slow motion, close up. The slower it plays, the more pictures a second it takes: at least
         /// half speed, and as slow as leaves about 30 pictures a second.
@@ -260,6 +308,35 @@ public enum OverlayVideoExporter {
         guard videoURL.resolvingSymlinksInPath().standardizedFileURL != outURL.resolvingSymlinksInPath().standardizedFileURL else {
             throw TennisKitError.cannotWrite("that would replace the original video")
         }
+        if let play = options.play {
+            guard options.parts.isEmpty, options.crop == nil, options.slowdown == 1 else {
+                throw TennisKitError.cannotWrite("Play only requires the full frame at normal speed.")
+            }
+            try Task.checkCancellation()
+            if options.layers.isEmpty && play.scoreboard == nil {
+                if let cut = play.cut {
+                    try await cut.export(from: videoURL, to: outURL, progress: progress)
+                } else {
+                    try FileManager.default.copyItem(at: videoURL, to: outURL)
+                }
+                try Task.checkCancellation()
+                progress?(1)
+                return
+            }
+            if let cut = play.cut {
+                // Join first so the score stays sharp through each dissolve.
+                let joined = outURL.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".mov")
+                defer { try? FileManager.default.removeItem(at: joined) }
+                try await cut.export(from: videoURL, to: joined) { progress?($0 * 0.4) }
+                try Task.checkCancellation()
+                return try await write(videoURL: joined, report: report, to: outURL, options: options) { progress?(0.4 + 0.6 * $0) }
+            }
+        }
+        try await write(videoURL: videoURL, report: report, to: outURL, options: options, progress: progress)
+    }
+
+    private static func write(videoURL: URL, report: AnalysisReport, to outURL: URL, options: Options,
+                              progress: ((Double) -> Void)?) async throws {
         let info = try await VideoFrameReader.info(for: videoURL)
         let whole = options.parts.isEmpty
         let parts: [ClosedRange<Double>?] = whole ? [nil] : options.parts
@@ -301,6 +378,10 @@ public enum OverlayVideoExporter {
         let mapper = OrientationMapper(orientation: info.orientation, rawWidth: Double(rawW), rawHeight: Double(rawH))
         let total = max(1, whole ? Double(info.estimatedFrameCount) : options.parts.reduce(0) { $0 + ($1.upperBound - $1.lowerBound) } * info.frameRate)
         var started = false, written = 0, offset = 0.0, latest = CMTime.invalid
+        let spans = options.play?.cut?.segments ?? []
+        var span = 0
+        let board = options.play?.scoreboard
+        var cached: (score: MatchScore, image: CGImage)?
         writer.shouldOptimizeForNetworkUse = true
 
         for part in parts {
@@ -332,9 +413,34 @@ public enum OverlayVideoExporter {
                     picture = close
                 } else {
                     picture = frame.pixelBuffer
-                    withContext(picture) { ctx in
+                    if let board {
+                        let score = board.match.rally(at: frame.time).score(at: frame.time)
+                        if cached?.score != score {
+                            guard let image = await board.render(board.match.card, score, info.displaySize) else {
+                                writer.cancelWriting()
+                                throw TennisKitError.cannotWrite("Could not draw the scoreboard.")
+                            }
+                            cached = (score, image)
+                        }
+                    }
+                    // Only a quick cut still has its analysis on the original clock.
+                    while span + 1 < spans.count && frame.time >= spans[span + 1].start + spans[span + 1].offset { span += 1 }
+                    let analysisTime = spans.isEmpty ? frame.time : frame.time - spans[span].offset
+                    let drawn = withContext(picture) { ctx in
                         ctx.concatenate(mapper.displayToRaw)
-                        OverlayRenderer.draw(ctx, report: report, time: frame.time, videoSize: info.displaySize, layers: options.layers, speed: options.speedUnit)
+                        if !options.layers.isEmpty {
+                            OverlayRenderer.draw(ctx, report: report, time: analysisTime, videoSize: info.displaySize, layers: options.layers, speed: options.speedUnit)
+                        }
+                        if let image = cached?.image {
+                            let inset = (min(info.displaySize.width, info.displaySize.height) * 0.03).rounded()
+                            ctx.translateBy(x: inset, y: info.displaySize.height - inset)
+                            ctx.scaleBy(x: 1, y: -1)
+                            ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+                        }
+                    }
+                    guard drawn else {
+                        writer.cancelWriting()
+                        throw TennisKitError.cannotWrite("Could not draw the video overlays.")
                     }
                 }
                 sound?.write()
@@ -359,16 +465,18 @@ public enum OverlayVideoExporter {
     }
 
     /// Gives access to a picture for drawing, with the origin at the top left.
-    private static func withContext(_ pb: CVPixelBuffer, _ draw: (CGContext) -> Void) {
-        CVPixelBufferLockBaseAddress(pb, [])
+    private static func withContext(_ pb: CVPixelBuffer, _ draw: (CGContext) -> Void) -> Bool {
+        guard CVPixelBufferLockBaseAddress(pb, []) == kCVReturnSuccess else { return false }
         defer { CVPixelBufferUnlockBaseAddress(pb, []) }
         let height = CVPixelBufferGetHeight(pb)
-        guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pb), width: CVPixelBufferGetWidth(pb), height: height, bitsPerComponent: 8,
+        guard let base = CVPixelBufferGetBaseAddress(pb),
+              let ctx = CGContext(data: base, width: CVPixelBufferGetWidth(pb), height: height, bitsPerComponent: 8,
                                   bytesPerRow: CVPixelBufferGetBytesPerRow(pb), space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return false }
         ctx.translateBy(x: 0, y: CGFloat(height))
         ctx.scaleBy(x: 1, y: -1)
         draw(ctx)
+        return true
     }
 
     /// Cuts a part out of a frame, turned upright. `draw` adds to it in display coordinates.
@@ -387,7 +495,7 @@ public enum OverlayVideoExporter {
                             provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
         }
         guard let image else { return nil }
-        withContext(out) { ctx in
+        let drawn = withContext(out) { ctx in
             ctx.interpolationQuality = .high
             ctx.scaleBy(x: zoom, y: zoom)
             ctx.translateBy(x: -crop.minX, y: -crop.minY)
@@ -399,6 +507,6 @@ public enum OverlayVideoExporter {
             ctx.restoreGState()
             draw(ctx)
         }
-        return out
+        return drawn ? out : nil
     }
 }

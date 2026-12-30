@@ -81,6 +81,8 @@ struct StrokeStill: View {
     let time: Double
     var aspect: Double = 3.0 / 4
     var layers: OverlayRenderer.Layers = [.body, .ball, .swing]
+    /// A measurement to show on the body. The picture is then the one in which it was made, whatever `time` says.
+    var mark: MetricKey?
     @State private var picture: (id: StillID, image: CGImage)?
     /// The video was removed: then the body is drawn by itself.
     @State private var isGone = false
@@ -88,7 +90,9 @@ struct StrokeStill: View {
 
     var body: some View {
         let video = report.video.displaySize, speed = unit
-        let crop = report.closeUp(of: stroke, at: time, aspect: aspect) ?? CGRect(origin: .zero, size: video)
+        let highlight = mark.flatMap { report.highlight($0, of: stroke) }, time = highlight?.time ?? time
+        let value = highlight.flatMap { stroke.metric($0.key) }?.text(height: report.heightMeters, speed: speed)
+        let crop = highlight.flatMap { report.closeUp(of: stroke, showing: $0, aspect: aspect) } ?? report.closeUp(of: stroke, at: time, aspect: aspect) ?? CGRect(origin: .zero, size: video)
         let id = StillID(time: time, crop: crop, url: videoURL)
         ZStack {
             Theme.stage
@@ -107,7 +111,9 @@ struct StrokeStill: View {
                     cg.translateBy(x: -crop.minX, y: -crop.minY)
                     // Lines about as thick as on the full picture, however small the part.
                     let unit = max(1, min(video.width, video.height) / 540)
-                    OverlayRenderer.draw(cg, report: report, time: time, videoSize: video, layers: layers, scale: 0.62 / (k * unit), speed: speed)
+                    let style = OverlayRenderer.MarkStyle(point: 1 / k, visible: crop, size: OverlayRenderer.MarkStyle.size(for: size))
+                    OverlayRenderer.draw(cg, report: report, time: time, videoSize: video, layers: layers, scale: 0.62 / (k * unit), speed: speed,
+                                         mark: highlight.map { ($0, value, style) })
                 }
             }
             .allowsHitTesting(false)

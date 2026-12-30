@@ -36,6 +36,15 @@ extension AnalysisReport {
         return Self.fit(CGRect(x: center - 0.5 * tall * aspect, y: feet + 0.13 * height - tall, width: tall * aspect, height: tall), into: video.displaySize)
     }
 
+    /// The player at the moment something was measured, with room for everything that is marked: a tossed ball is far above the head.
+    public func closeUp(of stroke: StrokeResult, showing mark: BodyHighlight, aspect: Double) -> CGRect? {
+        guard let usual = closeUp(of: stroke, at: mark.time, aspect: aspect) else { return nil }
+        let room = 0.05 * usual.height, all = mark.bounds.insetBy(dx: -room, dy: -room)
+        guard !usual.contains(all) else { return usual }
+        let both = usual.union(all), w = max(both.width, both.height * aspect), h = w / aspect
+        return Self.fit(CGRect(x: both.midX - w / 2, y: both.maxY - h, width: w, height: h), into: video.displaySize)
+    }
+
     /// A part of the picture that shows the player through the whole stroke, for clips. Nil if that is most of the
     /// picture anyway.
     public func closeUp(of stroke: StrokeResult, aspect: Double) -> CGRect? {
@@ -56,12 +65,21 @@ extension AnalysisReport {
 
     /// The same for two strokes that are looked at side by side: both players get the same size where the videos
     /// allow it.
+    /// - Parameter key: a measurement that is marked in both, which has to be in the picture as a whole.
     public static func closeUps(_ a: (report: AnalysisReport, stroke: StrokeResult), _ b: (report: AnalysisReport, stroke: StrokeResult),
-                                aspect: Double) -> (a: CGRect, b: CGRect) {
+                                showing key: MetricKey? = nil, aspect: Double) -> (a: CGRect, b: CGRect) {
         func part(_ x: (report: AnalysisReport, stroke: StrokeResult)) -> (box: CGRect, size: CGSize, body: Double?) {
             let size = x.report.video.displaySize
             let whole = fit(CGRect(x: 0, y: 0, width: 4 * size.height * aspect, height: 4 * size.height), into: size)
-            return (x.report.closeUp(of: x.stroke, aspect: aspect) ?? whole, size, x.report.playerHeight(around: x.stroke))
+            var box = x.report.closeUp(of: x.stroke, aspect: aspect) ?? whole
+            if let mark = key.flatMap({ x.report.highlight($0, of: x.stroke) }) {
+                let room = 0.03 * box.height, all = mark.bounds.insetBy(dx: -room, dy: -room)
+                if !box.contains(all) {
+                    let both = box.union(all), w = max(both.width, both.height * aspect)
+                    box = fit(CGRect(x: both.midX - w / 2, y: both.maxY - w / aspect, width: w, height: w / aspect), into: size)
+                }
+            }
+            return (box, size, x.report.playerHeight(around: x.stroke))
         }
         let p = part(a), q = part(b)
         guard let m = p.body, let n = q.body, m > 8, n > 8 else { return (p.box, q.box) }

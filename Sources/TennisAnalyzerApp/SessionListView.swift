@@ -69,6 +69,7 @@ struct SessionRow: View {
                 if isUpdating { ProgressView().controlSize(.small) } else if let s = record.overallScore {
                     Text("\(Int(s.rounded()))").font(.figure(17)).accessibilityLabel("Score \(Int(s.rounded()))")
                 }
+            case .review: Image(systemName: "scissors").foregroundStyle(Theme.accent)
             case .analyzing: ProgressView().controlSize(.small)
             case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.fair)
             }

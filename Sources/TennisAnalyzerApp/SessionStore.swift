@@ -14,12 +14,31 @@ import AppKit
 /// kept in `report.json`; the raw per-frame detections in `scan.json`, so changing a setting
 /// re-runs the analysis in a moment without decoding the video again.
 struct SessionRecord: Codable, Identifiable, Equatable {
-    enum Status: String, Codable { case analyzing, ready, failed }
+    enum Status: String, Codable { case analyzing, review, ready, failed }
 
     var id: UUID
     var createdAt: Date
     var title: String
     var videoFileName: String
+    struct Play: Codable, Equatable {
+        let folder: UUID
+        let fullScanVersion: Int?
+        var mode: PlayCut.Mode?
+        var review: PlayReview?
+        /// Only Game cuts have a scorecard. Older games open with an empty one.
+        var match: MatchCard?
+
+        var isGame: Bool { (mode ?? review?.options.mode) == .game }
+    }
+    var play: Play?
+
+    func rallyCalls(in report: AnalysisReport, cut: PlayCut? = nil) -> [Int: RallyCall] {
+        let saved = play?.review.flatMap { $0.timeline?.cut(smooth: $0.options.smooth) }
+        return RallyCall.detect(in: report, cut: cut, savedCut: saved)
+    }
+
+    /// A new play-only import waits for the player's approval before any shortened movie is made.
+    var pendingReview: PlayReview?
     var settings: AnalysisSettings
     var status: Status
     var errorMessage: String?
@@ -52,8 +71,9 @@ struct SessionRecord: Codable, Identifiable, Equatable {
     /// (nil = one from before this was written down).
     var reportVersion: Int?
     var scanVersion: Int?
-    /// The version an automatic update was last tried with, whether it worked or not.
+    /// The version an automatic update was last tried with, whether it worked or not, and how often it was.
     var updateTried: Int?
+    var updateTries: Int?
     /// How often the app started to read the video again by itself, until it worked.
     var rereadTries: Int?
     /// The court became known after the video was read: read again, more of the ball is found.
@@ -66,6 +86,8 @@ struct SessionRecord: Codable, Identifiable, Equatable {
     /// The video was looked at by an older version: reading it again finds more.
     var isScanOutdated: Bool { !isDemo && status == .ready && (scanVersion ?? 1) < ScanResult.currentVersion }
     func count(of type: StrokeType) -> Int { byType?.first { $0.type == type }?.count ?? 0 }
+    /// Whether the app may still work out the results again by itself.
+    func mayUpdate(to version: Int) -> Bool { (updateTried ?? 0) < version || (updateTries ?? 3) < 3 }
 }
 
 /// Somebody to learn from. Videos of them are analyzed like any other.
@@ -108,9 +130,28 @@ struct StrokePair: Equatable {
     }
 }
 
+struct PlayReview: Codable, Equatable, Sendable {
+    var options: PlayOptions
+    var timeline: RallyTimeline?
+}
+
+struct PlayOptions: Codable, Sendable, Equatable {
+    var mode = PlayCut.Mode.training
+    var pacing = PlayCut.Pacing.balanced
+    var smooth = true
+    func cut(_ report: AnalysisReport) -> PlayCut {
+        PlayCut(report: report, mode: mode, pacing: pacing, smooth: smooth)
+    }
+    var noPlay: String {
+        mode == .game ? "No points with a recognizable serve were found. Try Training or check the camera angle and ball tracking." :
+            "No active rallies were found. Check the player and camera settings."
+    }
+}
+
 /// A video picked by the user, waiting for the setup sheet to be confirmed.
 struct PendingImport: Identifiable {
     let id = UUID()
+    var playOnly: PlayOptions?
     let stagedURL: URL
     let originalName: String
     let info: VideoInfo?
@@ -164,14 +205,32 @@ struct PlayerProfile: Codable, Equatable {
 @Observable
 final class SessionStore {
     private(set) var sessions: [SessionRecord] = []
-    var selection: SidebarItem? = .home
+    var selection: SidebarItem? = .home {
+        didSet {
+            guard selection != oldValue else { return }
+            // However the player gets to the comparison, there is a way back to what they were looking at.
+            switch oldValue {
+            case .session?, .learn?: cameFrom = selection == .compare ? oldValue : nil
+            default: cameFrom = nil
+            }
+        }
+    }
+    /// The page to go back to from the comparison. It stays as it is until then.
+    private(set) var cameFrom: SidebarItem?
+    /// What was looked at there: "Forehand 3, 0:12.4", and which stroke that is.
+    var leftOff: (text: String, stroke: StrokePair.Pick?)?
+    /// Changes when a page has to open from the start, although it may still be there.
+    private(set) var visit = 0
     /// The part of a session to show when it opens next.
     @ObservationIgnored var requestedTab: DetailTab?
     /// The moment of the video it opens at.
     @ObservationIgnored var requestedTime: Double?
+    /// What it shows on the body when it opens.
+    @ObservationIgnored var requestedSight: BodyMark?
     var comparison = StrokePair()
-    /// The moment both strokes stop at when the comparison opens next.
+    /// The moment both strokes stop at when the comparison opens next, or what it shows on both bodies.
     @ObservationIgnored var requestedMoment: KeyMoment.Kind?
+    @ObservationIgnored var requestedMark: MetricKey?
     /// Who is imported when the file dialog was opened for a video of somebody to learn from.
     @ObservationIgnored var importsRoleModel: RoleModel?
     /// The session whose video is put back when the file dialog was opened for that.
@@ -181,6 +240,8 @@ final class SessionStore {
     var updatedCount = 0
     /// Videos from before the app learned to see more, being read again: how many are done, of how many.
     private(set) var rereading: (done: Int, all: Int)?
+    /// The same for evaluating earlier sessions again, where that takes a look at their videos.
+    private(set) var evaluating: (done: Int, all: Int)?
     var rereadCount = 0
     var importRequested = false
     var pendingImport: PendingImport?
@@ -197,6 +258,22 @@ final class SessionStore {
     var readyExport: ExportFile?
     var alertMessage: String?
     var profile: PlayerProfile { didSet { saveProfile() } }
+    /// How large the player wants the parts of the app.
+    var layout = LayoutSizes() {
+        didSet { if layout != oldValue, let data = try? JSONEncoder().encode(layout) { defaults.set(data, forKey: "layoutSizes") } }
+    }
+    /// Turning analysis back on restores the previous layout, including large video.
+    var showsAnalysis = true
+    private var largeVideo = false
+    var hidesDetails: Bool {
+        get { largeVideo || !showsAnalysis }
+        set {
+            largeVideo = newValue
+            if !newValue { showsAnalysis = true }
+        }
+    }
+    /// Larger or smaller, from the menu: whatever page is in front does it.
+    var sizeCommand: SizeCommand?
 
     @ObservationIgnored private var jobs: [JobKey: Job] = [:]
     /// When the running analyses started (for the time-remaining estimate).
@@ -237,6 +314,7 @@ final class SessionStore {
         } else {
             profile = PlayerProfile()
         }
+        if let data = defaults.data(forKey: "layoutSizes"), let sizes = try? JSONDecoder().decode(LayoutSizes.self, from: data) { layout = sizes }
         loadSessions()
     }
 
@@ -261,7 +339,8 @@ final class SessionStore {
         guard library.isEmpty, let root = chosen ?? Bundle.main.resourceURL?.appendingPathComponent("Reference", isDirectory: true) else { return }
         let found = await Task.detached(priority: .userInitiated) { () -> [(folder: URL, clip: ReferenceClip, report: AnalysisReport)] in
             ReferenceClip.all(in: root).compactMap { folder, clip in
-                guard let data = try? Data(contentsOf: folder.appendingPathComponent(ReferenceClip.reportName)), let report = try? ReportFormatter.decodeReport(data) else { return nil }
+                guard let data = try? Data(contentsOf: folder.appendingPathComponent(ReferenceClip.reportName)), var report = try? ReportFormatter.decodeReport(data) else { return nil }
+                if report.version < AnalysisReport.currentVersion { QualityScorer.rescore(&report) }
                 return (folder, clip, report)
             }
         }.value
@@ -304,10 +383,16 @@ final class SessionStore {
     }
 
     /// Opens the player's stroke next to the role model's.
-    func compareWithModel(_ stroke: StrokeResult, of session: UUID, view: CameraView, at moment: KeyMoment.Kind? = nil) {
+    func compareWithModel(_ stroke: StrokeResult, of session: UUID, view: CameraView, at moment: KeyMoment.Kind? = nil, showing mark: MetricKey? = nil) {
         guard let model = model(for: stroke.type, view: view) else { return }
-        comparison = StrokePair(a: .init(session: session, stroke: stroke.id), b: .init(session: model.record.id, stroke: model.stroke.id), type: stroke.type)
+        compare(StrokePair(a: .init(session: session, stroke: stroke.id), b: .init(session: model.record.id, stroke: model.stroke.id), type: stroke.type), at: moment, showing: mark)
+    }
+
+    /// Opens two strokes side by side, both stopped at a moment, or at what is to be shown on both bodies.
+    func compare(_ pair: StrokePair, at moment: KeyMoment.Kind? = nil, showing mark: MetricKey? = nil) {
+        comparison = pair
         requestedMoment = moment
+        requestedMark = mark
         selection = .compare
     }
 
@@ -321,10 +406,20 @@ final class SessionStore {
     // MARK: Files
 
     func folder(for id: UUID) -> URL { libraryFolders[id] ?? root.appendingPathComponent(id.uuidString, isDirectory: true) }
-    func videoURL(for record: SessionRecord) -> URL { folder(for: record.id).appendingPathComponent(record.videoFileName) }
+    private func activeFolder(_ record: SessionRecord) -> URL {
+        let root = folder(for: record.id)
+        return record.play.map { root.appendingPathComponent($0.folder.uuidString) } ?? root
+    }
+    private func activeFolder(_ id: UUID) -> URL {
+        if let record = record(id) { return activeFolder(record) }
+        return folder(for: id)
+    }
+    func videoURL(for record: SessionRecord) -> URL {
+        activeFolder(record).appendingPathComponent(record.play == nil ? record.videoFileName : "play.mov")
+    }
     private func recordURL(_ id: UUID) -> URL { folder(for: id).appendingPathComponent("session.json") }
-    private func reportURL(_ id: UUID) -> URL { folder(for: id).appendingPathComponent("report.json") }
-    private func scanURL(_ id: UUID) -> URL { folder(for: id).appendingPathComponent("scan.json") }
+    private func reportURL(_ id: UUID) -> URL { activeFolder(id).appendingPathComponent("report.json") }
+    private func scanURL(_ id: UUID) -> URL { activeFolder(id).appendingPathComponent("scan.json") }
 
     /// Where everything is kept: a folder for each session, with the app's copy of the video and what was measured in it.
     var sessionsFolder: URL { root }
@@ -343,7 +438,7 @@ final class SessionStore {
 
     /// Videos to learn from are of no use without the pictures, and examples are quicker to draw again.
     func canRemoveVideo(_ r: SessionRecord) -> Bool {
-        !isBuiltIn(r.id) && !r.isDemo && r.roleModel == nil && r.status == .ready && hasVideo(r.id) && !isBusy(r.id) && exportProgress[r.id] == nil
+        !isBuiltIn(r.id) && r.play == nil && !r.isDemo && r.roleModel == nil && r.status == .ready && hasVideo(r.id) && !isBusy(r.id) && exportProgress[r.id] == nil
     }
 
     /// Deletes the app's copy of a video and keeps everything that was measured in it.
@@ -369,7 +464,7 @@ final class SessionStore {
         await importing {
             let accessing = url.startAccessingSecurityScopedResource()
             defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-            guard var record = record(id), !isBuiltIn(id), let was = report(for: id)?.video else { return }
+            guard var record = record(id), record.play == nil, !isBuiltIn(id), let was = report(for: id)?.video else { return }
             guard let info = try? await VideoFrameReader.info(for: url) else {
                 alertMessage = "This file doesn't look like a video that can be read."
                 return
@@ -441,8 +536,8 @@ final class SessionStore {
                   var record = try? JSONDecoder.iso.decode(SessionRecord.self, from: data) else { continue }
             if record.status == .analyzing {
                 // The app quit while analysing. Earlier results are still there.
-                let hasReport = fm.fileExists(atPath: reportURL(record.id).path)
-                record.status = hasReport ? .ready : .failed
+                let hasReport = fm.fileExists(atPath: activeFolder(record).appendingPathComponent("report.json").path)
+                record.status = hasReport ? (record.pendingReview == nil ? .ready : .review) : .failed
                 record.errorMessage = hasReport ? nil : "The analysis was interrupted. Run it again."
             }
             loaded.append(record)
@@ -470,7 +565,28 @@ final class SessionStore {
     /// Opens a session, on a certain part of it if asked.
     func open(_ id: UUID, tab: DetailTab? = nil) {
         requestedTab = tab
+        visit += 1
         selection = .session(id)
+    }
+
+    /// Puts a stroke next to the best other one of its kind in the same video, else to the role model's.
+    func compareNext(to pick: StrokePair.Pick) {
+        guard let report = report(for: pick.session), let stroke = report.strokes.first(where: { $0.id == pick.stroke }) else { return }
+        let type = stroke.type == .unknown ? nil : stroke.type
+        let other = bestPick(in: pick.session, of: stroke.type, except: pick) ?? type.flatMap { model(for: $0, view: report.cameraView) }.map { .init(session: $0.record.id, stroke: $0.stroke.id) }
+        comparison = StrokePair(a: pick, b: other == pick ? nil : other, type: type)
+    }
+
+    /// From the comparison back to where it was opened.
+    func goBack() { if let cameFrom { selection = cameFrom } }
+
+    /// The name of the page to go back to.
+    var cameFromTitle: String? {
+        switch cameFrom {
+        case .session(let id)?: return record(id)?.title
+        case .learn?: return "Learn from \(models.first?.roleModel?.shortName ?? "a Pro")"
+        default: return nil
+        }
     }
 
     /// Opens what shows a feature best: the latest session that has something to show there, else an example.
@@ -484,6 +600,12 @@ final class SessionStore {
     func setNotes(_ id: UUID, _ text: String) {
         guard var r = record(id), (r.notes ?? "") != text else { return }
         r.notes = text.isEmpty ? nil : text
+        save(r)
+    }
+
+    func setMatch(_ id: UUID, cut: UUID, card: MatchCard) {
+        guard var r = record(id), r.play?.folder == cut, r.play?.isGame == true, r.play?.match != card else { return }
+        r.play?.match = card
         save(r)
     }
 
@@ -520,7 +642,7 @@ final class SessionStore {
         return image
     }
 
-    private func thumbnailURL(_ id: UUID) -> URL { folder(for: id).appendingPathComponent("thumbnail.jpg") }
+    private func thumbnailURL(_ id: UUID) -> URL { activeFolder(id).appendingPathComponent("thumbnail.jpg") }
 
     private func forgetThumbnail(_ id: UUID) {
         // Without the video there would be no new one.
@@ -535,8 +657,13 @@ final class SessionStore {
     /// detected in the video back then. Settings, corrections and notes stay as they are.
     func updateOldResults() async {
         let version = AnalysisReport.currentVersion, soon = Set(videosToReadAgain.map(\.id))
-        let old = sessions.filter { $0.status == .ready && ($0.reportVersion ?? 0) < version && ($0.updateTried ?? 0) < version && !soon.contains($0.id) }
-        for record in old { await updateResults(record.id, version: version) }
+        let old = sessions.filter { $0.status == .ready && ($0.reportVersion ?? 0) < version && $0.mayUpdate(to: version) && !soon.contains($0.id) }
+        defer { evaluating = nil }
+        for (i, record) in old.enumerated() {
+            // With the video it takes a while: a closer look at every stroke belongs to it.
+            evaluating = old.contains { !$0.isDemo && hasVideo($0.id) } ? (i, old.count) : nil
+            await updateResults(record.id, version: version)
+        }
     }
 
     /// Sessions whose video the app reads again by itself: those an older version looked at, as long as it doesn't take
@@ -571,17 +698,18 @@ final class SessionStore {
 
     private func updateResults(_ id: UUID, version: Int) async {
         let scanFile = scanURL(id), reportFile = reportURL(id)
-        guard var record = record(id), !isBusy(id), !updating.contains(id), (record.updateTried ?? 0) < version,
+        guard var record = record(id), !isBusy(id), !updating.contains(id), record.mayUpdate(to: version),
               FileManager.default.fileExists(atPath: scanFile.path) else { return }
-        // Written down first: should this ever crash the app, the next start leaves the session alone.
+        // Written down first: should this ever crash the app, it isn't tried forever. (It may also just have been quit meanwhile.)
+        record.updateTries = record.updateTried == version ? (record.updateTries ?? 1) + 1 : 1
         record.updateTried = version
         save(record)
         updating.insert(id)
         defer { updating.remove(id) }
-        let chosen = record.settings
-        let result = await Task.detached(priority: .utility) { try? Self.evaluate(scanFile, settings: chosen) }.value
+        let chosen = record.settings, video = videoToLookAt(record)
+        let result = await Task.detached(priority: .utility) { try? await Self.evaluate(scanFile, video: video, settings: chosen) }.value
         // Whatever the player did in the meantime comes first.
-        guard let result, var now = self.record(id), !isBusy(id), now.settings == chosen,
+        guard let result, var now = self.record(id), !isBusy(id), now.settings == chosen, now.play == record.play,
               let data = try? ReportFormatter.jsonData(result.report, pretty: false),
               (try? data.write(to: reportFile, options: .atomic)) != nil else { return }
         now.settings = result.report.settings
@@ -695,6 +823,7 @@ final class SessionStore {
             try fm.moveItem(at: pending.stagedURL, to: folder(for: id).appendingPathComponent(name))
             let name0 = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let record = SessionRecord(id: id, createdAt: Date(), title: name0.isEmpty ? pending.originalName : name0, videoFileName: name,
+                                       pendingReview: pending.playOnly.map { PlayReview(options: $0) },
                                        settings: pending.settings, status: .analyzing, recordedAt: pending.info?.recordedAt,
                                        duration: pending.info?.duration, roleModel: pending.roleModel)
             save(record)
@@ -755,12 +884,24 @@ final class SessionStore {
         var readingAgainHelps = false
     }
 
-    /// Works out the results from the detections saved in a file.
-    private nonisolated static func evaluate(_ scanFile: URL, settings chosen: AnalysisSettings) throws -> Outcome {
+    /// The video of a session, if it is there and shows a real player.
+    private func videoToLookAt(_ record: SessionRecord) -> URL? {
+        !record.isDemo && Self.drawnPlayer == nil && hasVideo(record.id) ? videoURL(for: record) : nil
+    }
+
+    /// Works out the results from the detections saved in a file. What an earlier version didn't look for yet is taken from the video, and
+    /// saved with them.
+    private nonisolated static func evaluate(_ scanFile: URL, video: URL?, settings chosen: AnalysisSettings,
+                                             progress: AnalysisPipeline.ProgressHandler? = nil) async throws -> Outcome {
         var scan = try JSONDecoder().decode(ScanResult.self, from: Data(contentsOf: scanFile)), settings = chosen
         if isOldDefaultLens(settings.lensFieldOfViewDegrees, for: scan.video) { settings.lensFieldOfViewDegrees = scan.video.fieldOfViewDegrees ?? LensAngle.mainCamera }
         scan.slowMotionFactor = settings.slowMotionFactor
-        let report = try AnalysisPipeline.analyze(scan: scan, settings: settings)
+        let report: AnalysisReport
+        if let video {
+            let before = (sounds: scan.sounds?.count, looks: scan.looks?.count)
+            (scan, report) = try await AnalysisPipeline.complete(scan, url: video, settings: settings, progress: progress)
+            if before.sounds != scan.sounds?.count || before.looks != scan.looks?.count { try? JSONEncoder().encode(scan).write(to: scanFile, options: .atomic) }
+        } else { report = try AnalysisPipeline.analyze(scan: scan, settings: settings) }
         // Behind the net the ball is only looked for where the court is known.
         return Outcome(report: report, scanVersion: scan.version, readingAgainHelps: report.court != nil && scan.ballTracked && scan.faintBalls == nil)
     }
@@ -792,13 +933,138 @@ final class SessionStore {
             var settings = chosen
             let info = try? await VideoFrameReader.info(for: url)
             if Self.isOldDefaultLens(settings.lensFieldOfViewDegrees, for: info) { settings.lensFieldOfViewDegrees = info?.fieldOfViewDegrees ?? LensAngle.mainCamera }
-            let scan = try await AnalysisPipeline.scan(url: url, settings: settings, poseProvider: Self.drawnPlayer, progress: progress)
-            let report = try AnalysisPipeline.analyze(scan: scan, settings: settings)
+            let (scan, report) = try await AnalysisPipeline.run(url: url, settings: settings, poseProvider: Self.drawnPlayer, progress: progress)
             try Task.checkCancellation()
             try JSONEncoder().encode(scan).write(to: scanFile, options: .atomic)
             try ReportFormatter.jsonData(report, pretty: false).write(to: reportFile, options: .atomic)
             return Outcome(report: report, scanVersion: scan.version)
-        } then: { [weak self] in self?.finish(id, $0) }
+        } then: { [weak self] result in
+            self?.finish(id, result)
+        }
+    }
+
+    func saveReview(_ id: UUID, _ review: PlayReview) {
+        guard var record = record(id), record.status == .review, record.pendingReview != review else { return }
+        record.pendingReview = review
+        save(record)
+    }
+
+    func useFullVideo(_ id: UUID) {
+        guard var record = record(id), record.status == .review else { return }
+        record.pendingReview = nil
+        record.status = .ready
+        save(record)
+    }
+
+    /// An earlier cut may have been made with an older detector. Always plan a new cut
+    /// from the full recording, without changing the open session during review.
+    func fullReportForPlay(_ record: SessionRecord) async throws -> AnalysisReport {
+        let root = folder(for: record.id)
+        if record.play == nil, let current = report(for: record.id), current.version >= AnalysisReport.currentVersion { return current }
+        return try await Task.detached(priority: .userInitiated) {
+            let old = try ReportFormatter.decodeReport(Data(contentsOf: root.appendingPathComponent("report.json")))
+            if old.version >= AnalysisReport.currentVersion { return old }
+            let scan = try JSONDecoder().decode(ScanResult.self, from: Data(contentsOf: root.appendingPathComponent("scan.json")))
+            return try AnalysisPipeline.analyze(scan: scan, settings: old.settings)
+        }.value
+    }
+
+    /// Reuse the full scan, but publish a separate movie, scan and report together.
+    func analyzePlay(_ id: UUID, source original: AnalysisReport, review: PlayReview) {
+        guard var record = record(id), !isBuiltIn(id), !record.isDemo, !isBusy(id),
+              exportProgress[id] == nil, hasVideo(id), let timeline = review.timeline,
+              timeline.duration == original.video.duration else { return }
+        let cut = timeline.cut(smooth: review.options.smooth)
+        guard !cut.parts.isEmpty, cut.duration < original.video.duration else { return }
+        if record.pendingReview != nil { record.pendingReview = review }
+        let previous = record.play
+        let previousMovie = videoURL(for: record)
+        let match = review.options.mode == .game ? previous?.match?.recut(
+            from: previous?.review?.timeline?.cut(smooth: false).parts ?? [], to: cut.parts) : nil
+        let edit = SessionRecord.Play(folder: UUID(), fullScanVersion: previous?.fullScanVersion ?? record.scanVersion,
+                                      mode: review.options.mode, review: review, match: match)
+        let folder = folder(for: id).appendingPathComponent(edit.folder.uuidString, isDirectory: true)
+        let root = self.folder(for: id)
+        let url = root.appendingPathComponent(record.videoFileName), originalScan = root.appendingPathComponent("scan.json")
+        record.status = .analyzing
+        save(record)
+        progress[id] = AnalysisProgress(stage: "Joining rallies", fraction: 0)
+        startedAt[id] = Date()
+        start(.analysis(id)) { progress -> Outcome in
+            let fm = FileManager.default
+            try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+            do {
+                let movie = folder.appendingPathComponent("play.mov")
+                try await cut.export(from: url, to: movie) {
+                    progress(AnalysisProgress(stage: "Joining rallies", fraction: 0.8 * $0))
+                }
+                try Task.checkCancellation()
+                progress(AnalysisProgress(stage: "Analyzing play only", fraction: 0.82))
+                let info = try await VideoFrameReader.info(for: movie)
+                let scan = try JSONDecoder().decode(ScanResult.self, from: Data(contentsOf: originalScan))
+                let (kept, settings) = try cut.analysisInput(scan: scan, settings: original.settings, video: info)
+                let report = try AnalysisPipeline.analyze(scan: kept, settings: settings)
+                // A manually chosen rally is still useful for playback and movement even
+                // when the stroke detector has no confident contacts in those frames.
+                try Task.checkCancellation()
+                progress(AnalysisProgress(stage: "Saving play only", fraction: 0.96))
+                try JSONEncoder().encode(kept).write(to: folder.appendingPathComponent("scan.json"), options: .atomic)
+                try ReportFormatter.jsonData(report, pretty: false).write(to: folder.appendingPathComponent("report.json"), options: .atomic)
+                try Task.checkCancellation()
+                return Outcome(report: report, scanVersion: kept.version)
+            } catch {
+                try? fm.removeItem(at: folder)
+                throw error
+            }
+        } then: { [weak self] result in
+            guard let self, var current = self.record(id) else { return }
+            if case .success(let outcome) = result {
+                current.pendingReview = nil
+                current.play = edit
+                current.status = .ready
+                current.settings = outcome.report.settings
+                current.apply(outcome)
+                do {
+                    try JSONEncoder.iso.encode(current).write(to: self.recordURL(id), options: .atomic)
+                } catch {
+                    try? FileManager.default.removeItem(at: folder)
+                    self.finish(id, .failure(error))
+                    return
+                }
+                self.save(current)
+                if let previous {
+                    Task { await Stills.shared.forget(previousMovie) }
+                    try? FileManager.default.removeItem(at: root.appendingPathComponent(previous.folder.uuidString))
+                }
+            }
+            self.finish(id, result)
+        }
+    }
+
+    func restoreFullSession(_ id: UUID) {
+        guard var record = record(id), let edit = record.play, !isBusy(id), exportProgress[id] == nil else { return }
+        let movie = videoURL(for: record)
+        let root = folder(for: id)
+        do {
+            let report = try ReportFormatter.decodeReport(Data(contentsOf: root.appendingPathComponent("report.json")))
+            record.play = nil
+            guard FileManager.default.fileExists(atPath: videoURL(for: record).path) else {
+                throw TennisKitError.invalidInput("The full recording is missing.")
+            }
+            let outcome = Outcome(report: report, scanVersion: edit.fullScanVersion)
+            record.settings = report.settings
+            record.apply(outcome)
+            // Commit the switch before removing the derived files.
+            try JSONEncoder.iso.encode(record).write(to: recordURL(id), options: .atomic)
+            withoutVideo.remove(id)
+            save(record)
+            finish(id, .success(outcome))
+            if report.version < AnalysisReport.currentVersion {
+                Task { await updateResults(id, version: AnalysisReport.currentVersion) }
+            }
+            Task { await Stills.shared.forget(movie) }
+            try FileManager.default.removeItem(at: root.appendingPathComponent(edit.folder.uuidString))
+        } catch { alertMessage = error.localizedDescription }
     }
 
     private func finish(_ id: UUID, _ result: Result<Outcome, Error>) {
@@ -825,6 +1091,7 @@ final class SessionStore {
                 record.errorMessage = cancelled ? "Analysis cancelled." : error.localizedDescription
             }
         }
+        if record.status == .ready, record.pendingReview != nil { record.status = .review }
         save(record)
     }
 
@@ -854,8 +1121,9 @@ final class SessionStore {
             return
         }
         progress[id] = AnalysisProgress(stage: "Updating analysis", fraction: 0.5)
-        start(.analysis(id)) { _ in
-            let outcome = try Self.evaluate(scanFile, settings: settings)
+        let video = videoToLookAt(record)
+        start(.analysis(id)) { progress in
+            let outcome = try await Self.evaluate(scanFile, video: video, settings: settings, progress: progress)
             try Task.checkCancellation()
             try ReportFormatter.jsonData(outcome.report, pretty: false).write(to: reportFile, options: .atomic)
             return outcome
@@ -899,6 +1167,7 @@ final class SessionStore {
         sessions.removeAll { $0.id == id }
         if comparison.a?.session == id { comparison.a = nil }
         if comparison.b?.session == id { comparison.b = nil }
+        if cameFrom == .session(id) { cameFrom = nil }
         if selection == .session(id) { selection = .home }
     }
 
@@ -955,7 +1224,7 @@ final class SessionStore {
         }
     }
 
-    /// Writes a copy of the video, or of parts of it, with the analysis drawn on it.
+    /// Writes a copy with the overlays selected in Share.
     func exportVideo(_ id: UUID, named suffix: String = "analysis", options: OverlayVideoExporter.Options = .init()) {
         guard let record = record(id), let report = report(for: id) else { return }
         let video = videoURL(for: record), file: ExportFile
@@ -964,10 +1233,14 @@ final class SessionStore {
             return
         }
         exportProgress[id] = 0
+        // A saved, clean cut can be copied before Share finishes dismissing.
+        // Leave room for that transition before presenting the preview sheet.
+        let earliestPreview = ContinuousClock.now + .milliseconds(600)
         start(.export(id)) { progress in
             try await OverlayVideoExporter.export(videoURL: video, report: report, to: file.url, options: options) {
                 progress(AnalysisProgress(stage: "Writing the video", fraction: $0))
             }
+            if ContinuousClock.now < earliestPreview { try await Task.sleep(until: earliestPreview, clock: .continuous) }
         } then: { [weak self] result in
             switch result {
             case .success: self?.present(file)
@@ -1084,7 +1357,7 @@ private extension SessionRecord {
         distanceMeters = report.movement.distanceMeters
         topSpeed = report.movement.maxSpeed
         maxBallSpeed = report.summary.maxBallSpeed
-        let focus = QualityScorer.focusPoints(report.strokes, limit: 1).first
+        let focus = QualityScorer.workPoints(report.strokes, limit: 1).first
         focusType = focus?.type
         focusTip = focus?.tip
         focusDrill = focus?.drill?.title

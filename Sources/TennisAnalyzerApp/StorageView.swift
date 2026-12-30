@@ -35,9 +35,9 @@ struct StorageUsage: Sendable, Equatable {
         for s in known {
             var item = Item()
             for (file, size) in Self.files(in: s.folder) {
-                if file.lastPathComponent == s.video {
-                    item.video = size
-                    item.videoAlone = min(size, Self.bytesAlone(file) ?? size)
+                if file.lastPathComponent == s.video || file.lastPathComponent == "play.mov" {
+                    item.video += size
+                    item.videoAlone += min(size, Self.bytesAlone(file) ?? size)
                 } else { item.results += size }
             }
             sessions[s.id] = item
@@ -375,7 +375,7 @@ struct SessionFileItems: View {
         #if os(macOS)
         Button("Show in Finder") { store.showInFinder(record.id) }
         #endif
-        if !store.hasVideo(record.id), !record.isDemo {
+        if !store.hasVideo(record.id), !record.isDemo, record.play == nil {
             #if os(macOS)
             ImportButtons(restores: record.id)
             #else

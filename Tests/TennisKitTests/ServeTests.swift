@@ -67,7 +67,10 @@ struct ServeTruth {
             let found = try #require(SyntheticAnalysisTests.match(s, in: report)), truth = ServeTruth(player, s)
             for (key, limit) in tolerance {
                 guard let measured = found.metric(key)?.value, let real = truth.values[key] else { continue }
-                #expect(abs(measured - real) <= limit, "\(key.rawValue) at \(s.contactTime): \(measured) instead of \(real)")
+                // Where the knees point towards the camera, only what is too short for any straight leg in a real video counts as a
+                // bend. This model has exact legs, and seems to bend them that much less.
+                let most = key == .kneeFlexion && !view.isEndOn ? 2 * Angle.degrees(asin(min(1, sin(Angle.radians(real / 2)) / Kinematics.straightLeg(seenFrom: view)))) : real
+                #expect(measured >= real - limit && measured <= most + limit, "\(key.rawValue) at \(s.contactTime): \(measured) instead of \(real)")
             }
             #expect(found.metric(.tossPeak) != nil && found.metric(.kneeFlexion) != nil)
             let speed = try #require(found.ballSpeed)

@@ -266,7 +266,7 @@ private struct PlaceTable: View {
     private static let rows = [
         Row(name: "Back corner", ball: 5, serve: 5, strokes: 5, note: "Everything at once"),
         Row(name: "Behind the middle", ball: 4, serve: 4, strokes: 4, note: "Best for footwork and for how far to the side the toss goes. Doesn’t show the contact point in front of you."),
-        Row(name: "From the side", ball: 4, serve: 5, strokes: 4, note: "Best for contact point, knees and toss. Where the ball lands is less exact, and how far your shoulders turn often can’t be told."),
+        Row(name: "From the side", ball: 4, serve: 5, strokes: 4, note: "Best for contact point, knees and toss. Where the ball lands is less exact."),
         Row(name: "From the net", ball: 2, serve: 3, strokes: 3, note: "The ball flies at the camera: its speed is only rough, and now and then a stroke is missed."),
     ]
 
@@ -312,7 +312,7 @@ extension View {
             NavigationStack {
                 FilmingGuideView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { isPresented.wrappedValue = false } } }
             }
-            .sheetSize(width: 700...820, height: 640...860)
+            .sheetSize("filming", width: 700...820, height: 640...860)
         }
     }
 }
